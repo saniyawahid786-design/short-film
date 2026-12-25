@@ -27,6 +27,7 @@ GENRES = {
 }
 
 OUTLINE = """Plan a {minutes} minute Hindi story video for the YouTube channel Kahaniverse.
+Title: {title}
 Premise: {premise}
 Kind of story: {genre}
 It is fiction, set in today's India or Pakistan in an ordinary town or village, with people who feel real.
@@ -36,18 +37,18 @@ Four acts in {n} chapters:
 2. The trouble: who these people are, what they want, what stands in the way; it gets worse.
 3. The turn: the choice, the betrayal or the secret that changes everything, step by step, with dialogue.
 4. The lesson: what happened years later; it answers the opening question and ends on one quiet line to remember.
-(With more chapters the trouble and the turn get the extra ones.)
+(With more chapters the trouble and the turn get the extra ones; with two, the hook and the trouble share the first,
+the turn and the lesson the second.)
+The story must give what the title promises, by its end and not before.
 Every chapter must move the story to a new place, time or event. Nothing in one chapter repeats another.
 The hook line goes on screen for the whole video, like "Chacha har raat 10 ROTIYAN kyun jalate the?": a question in
 Roman Hinglish, under 55 characters, one or two key words in capitals.
-The title makes a viewer need to click and is true to the story: Roman Hinglish, under 70 characters, a curiosity gap
-or an emotional stake ("Garib Ladke Ne Crorepati Ka Inaam Kyun Thukra Diya?"), no "kahani" or "story" in it.
 The thumbnail gets a picture of its own: the most painful or strangest moment of the story, one or two faces very
 close, the feeling plain on them. Describe it in English with the full look of whoever is in it, no writing in it.
 Give every person who appears a fixed look in English for the illustrator: age, build, face, hair, clothes with
 colours. It must stay the same in every picture, so be specific ("62 year old thin man, white beard, white kufi cap,
 cream kurta, red checked scarf on the shoulder").
-Return JSON: {{"title": "...", "hook": "...", "thumb": "2 to 4 Roman Hinglish words", "thumb_picture": "...", "question": "...",
+Return JSON: {{"hook": "...", "thumb": "2 to 4 Roman Hinglish words", "thumb_picture": "...", "question": "...",
 "twist": "...", "moral": "...", "cast": [{{"name": "...", "look": "..."}}], "places": [{{"name": "...",
 "look": "English description of the place, its light and its colours"}}], "chapters": [{{"title": "Roman Hinglish",
 "card": "2 to 4 words", "brief": "what happens in it and how it ends"}}]}}"""
@@ -170,15 +171,15 @@ def script(title, minutes, folder, premise="", genre=""):
     """script.md (Roman Hinglish) and parts/hindi.json (Roman paragraph to Devanagari) for one story."""
     parts = folder / "parts"
     parts.mkdir(parents=True, exist_ok=True)
-    n = max(4, min(6, round(minutes / 2.5)))
+    n = max(4, min(6, round(minutes / 2.5))) if minutes > 3 else 2
     f = parts / "outline.json"
     if not f.exists():
         writer.say(f"planning {n} chapters")
-        plan = writer.llm(OUTLINE.format(minutes=minutes, premise=premise or title, n=n,
+        plan = writer.llm(OUTLINE.format(minutes=minutes, title=title, premise=premise or title, n=n,
                                          genre=GENRES.get(genre, genre or "any of: " + "; ".join(GENRES.values()))),
                           as_json=True, temp=0.8, role="write")
         f.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
-    plan = json.loads(f.read_text(encoding="utf-8"))
+    plan = {**json.loads(f.read_text(encoding="utf-8")), "title": title}
     if plan.get("thumb_picture"):
         (folder / "research").mkdir(exist_ok=True)
         (folder / "research" / "thumbnail.json").write_text(json.dumps(

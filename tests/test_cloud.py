@@ -1440,3 +1440,20 @@ class Story(unittest.TestCase):
         family, look = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "Montserrat-Black.ttf"), 20).getname()
         self.assertIn(style.split(",")[1], (family, f"{family} {look}"))
         self.assertEqual(len(events), 2)
+
+    def test_a_one_minute_story_keeps_its_title_and_has_two_chapters(self):
+        sys.path.insert(0, str(ROOT / "documentary"))
+        import story
+        import writer
+        asked = []
+
+        def answer(prompt, **kw):
+            asked.append(prompt)
+            got = self.answer(prompt)
+            return {**got, "chapters": got["chapters"][:2]} if prompt.startswith("Plan a") else got
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(writer, "llm", answer):
+            story.script("Ek Pita Ka Faisla", 1, Path(d), "premise", "pyar")
+            s = writer.read_script(Path(d) / "script.md")
+        self.assertIn("Title: Ek Pita Ka Faisla", asked[0])
+        self.assertIn("Four acts in 2 chapters", asked[0])
+        self.assertEqual((s["title"], len(s["chapters"])), ("Ek Pita Ka Faisla", 2))

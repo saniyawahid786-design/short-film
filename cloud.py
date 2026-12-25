@@ -8,7 +8,7 @@
   python cloud.py tick                         let the worker look at the running video now instead of in 30 minutes
   python cloud.py test                         an 8 minute film through every stage, to check the cloud
   python cloud.py test gpu                     the same film from the gpu stage, with the research already on Drive
-  python cloud.py smoke                        a one minute film through every stage; passed, its code goes to the
+  python cloud.py smoke ["title" "zid | plot"] a one minute film through every stage; passed, its code goes to the
                                                daily videos (which only ever run code a smoke film passed)
   python cloud.py check 10                     only the picture check, on the test film's first 10 pictures (minutes)
   python cloud.py send output/<folder>         put a folder made on the Mac on Drive, so a later stage can continue it
@@ -44,7 +44,8 @@ SKIP = ("__pycache__", ".DS_Store", ".hyperframes", "node_modules")
 REPO = "saniyawahid786-design/short-film"
 # the Mac's own files, never replaced by a deploy: the keys, the channel plan, the topics, the runner that runs it
 MINE = {".env", ".env.example", "plan.json", "topics.txt", "_runner.sh", "Kahani Studio.command"}
-SMOKE = ("Smoke Test Ek Minute Ki Kahani", "zid | an old tailor keeps one empty chair outside his shop every night, because his son promised to come back one day")  # cloud.py smoke
+SMOKE = ("Ek Buzurg Pita Ka Chhota Sa Faisla Jisne Bete Ki Aankhein Khol Di", "pyar | an old father makes one small "
+         "decision, without a word of blame, and it opens the eyes of his grown son")  # cloud.py smoke
 TEST = ("Test Kahani Do Bhai Aur Ek Dukaan", "betrayal | two brothers run one small shop; the younger one signs it away in secret, and years later "
         "the elder finds out why")  # cloud.py test
 
@@ -207,12 +208,11 @@ def wait_idle(what, hours=6):
     raise SystemExit(f"{what}: videos kept running for {hours} hours")
 
 
-def smoke():
+def smoke(title=SMOKE[0], subject=SMOKE[1]):
     """A one minute film through every stage on the code just synced; when the join delivers it, that code becomes
     the code of the daily videos (promote). A change reaches them only after a whole film went through: before,
     each new piece was first tried on a real day's video and a bug was found two hours in."""
     import worker
-    title, subject = SMOKE
     wait_idle("the smoke film")
     sync()  # the code to test, uploaded only now that no running film checks the code dataset
     if "still running" in ask("/start", {"day": 0, "title": title, "subject": subject, "minutes": 1, "smoke": True}):
@@ -342,8 +342,8 @@ if __name__ == "__main__":
     elif args[:1] == ["test"] and len(args) in (1, 2):  # an 8 minute film through every stage, or from one (test gpu)
         ask("/start", {"day": 0, "title": TEST[0], "subject": TEST[1], "minutes": 8,
                        "from": args[1] if len(args) == 2 else "research"})
-    elif args == ["smoke"]:
-        smoke()
+    elif args[:1] == ["smoke"] and len(args) in (1, 3):
+        smoke(*args[1:])
     elif args == ["promote"]:
         promote()
     elif args[:1] == ["check"] and len(args) in (1, 2):
