@@ -84,6 +84,8 @@ def dataset(name, tgz, file=None):
         r = subprocess.run([k, "datasets", "version", "-p", d, "-m", "update"], capture_output=True, text=True)
         if "being created" not in r.stdout:  # the first time: the dataset does not exist yet
             r = subprocess.run([k, "datasets", "create", "-p", d], capture_output=True, text=True)
+        if r.returncode:
+            print(f"  {slug}: Kaggle answered: {(r.stdout + r.stderr).strip()[-300:]}", flush=True)
     for _ in range(40):
         made = live(slug)
         if made and made > start:
@@ -213,6 +215,7 @@ def smoke(title=SMOKE[0], subject=SMOKE[1]):
     the code of the daily videos (promote). A change reaches them only after a whole film went through: before,
     each new piece was first tried on a real day's video and a bug was found two hours in."""
     import worker
+    push.signed_in()
     wait_idle("the smoke film")
     sync()  # the code to test, uploaded only now that no running film checks the code dataset
     if "still running" in ask("/start", {"day": 0, "title": title, "subject": subject, "minutes": 1, "smoke": True}):

@@ -17,6 +17,19 @@ def user():
     return json.loads(KAGGLE_JSON.read_text())["username"]
 
 
+def signed_in():
+    """Stops at once when Kaggle refuses secrets/kaggle.json: an upload with a dead key only waits ten minutes."""
+    import requests
+    d = json.loads(KAGGLE_JSON.read_text())
+    r = requests.get("https://www.kaggle.com/api/v1/kernels/list", params={"mine": "true"},
+                     auth=(d["username"], d["key"]), timeout=60)
+    if r.status_code == 401:
+        raise SystemExit(f"Kaggle refuses the key of {d['username']} in secrets/kaggle.json. Make a new one at "
+                         "https://www.kaggle.com/settings/api (Legacy API Credentials), put it there, then run: "
+                         "python cloud.py worker, and this again")
+    print(f"  kaggle: signed in as {d['username']}", flush=True)
+
+
 def kaggle():
     exe = Path(sys.executable).with_name("kaggle")
     return str(exe) if exe.exists() else "kaggle"

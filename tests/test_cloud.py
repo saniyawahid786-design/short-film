@@ -168,6 +168,19 @@ class Sync(unittest.TestCase):
             up.assert_not_called()
 
 
+class KaggleKey(unittest.TestCase):
+    def test_a_refused_key_stops_before_anything_is_uploaded(self):
+        import push
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "kaggle.json"
+            f.write_text(json.dumps({"username": "u", "key": "dead"}))
+            with mock.patch.object(push, "KAGGLE_JSON", f):
+                with mock.patch("requests.get", return_value=Answer(401)), self.assertRaisesRegex(SystemExit, "key of u"):
+                    push.signed_in()
+                with mock.patch("requests.get", return_value=Answer(200)):
+                    push.signed_in()
+
+
 class Deploy(unittest.TestCase):
     def commit(self, files):
         buf = io.BytesIO()
