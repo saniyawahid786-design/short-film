@@ -27,6 +27,8 @@ EMPTY = r"\b(empty|deserted|abandoned|no one|nobody|without people|unmanned|land
 def subject(prompt):
     """Is there someone or something in this picture worth moving on its own layer?"""
     p = (prompt or "").lower()
+    if p.startswith("["):  # a story's picture line names who is in it
+        return not p.startswith("[]")
     return bool(re.search(MOVES, p)) and not re.search(EMPTY, p)
 
 

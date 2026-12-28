@@ -491,10 +491,23 @@ Answer four questions about what you can actually see in the picture:
 2. writing: is there readable writing, letters or numbers?
 3. body: is a person or an animal clearly deformed?
 4. unrelated: does the picture show something else than what the narrator says?
-Most pictures have none of these. Light, weather, colours and missing details of the prompt do not count.
+{person}Most pictures have none of these. Light, weather, colours and missing details of the prompt do not count.
 Answer with JSON only: {{"later": false, "writing": false, "body": false, "unrelated": false, "what": ""}}
 Set a question to true only when you see it, and then name what you see in "what"."""
-FAULTS = ("later", "writing", "body", "unrelated")
+FAULTS = ("later", "writing", "body", "unrelated", "person")
+# asked of a story only: its people are known by name, and a man in a saree is what a viewer laughs at first
+PERSON = """5. person: the names in [ ] of the prompt say who is in the picture. Is somebody of the wrong sex or age, in other
+clothes than theirs, a man in a woman's clothes or a woman in a man's, or is a person there who should not be?
+They are: {people}
+Add "person" to the answer, true or false like the others.
+"""
+
+
+def person_question():
+    who = visuals.cast()
+    return PERSON.format(people="; ".join(f"{n} is {c['look']}" for n, c in who.items())) if who else ""
+
+
 # several pictures in one call: the free calls a day are what runs out, not the tokens (AI Studio, 24 Nov: 505 of 500
 # calls but 92K of 250K tokens a minute), and one picture a call spent about 400 calls on a film
 FIT_MANY = """A documentary about {subject}. Below are {n} pictures, each after the line the narrator says while it is
@@ -503,7 +516,7 @@ on screen and the prompt it was drawn from. For each picture answer four questio
 2. writing: is there readable writing, letters or numbers?
 3. body: is a person or an animal clearly deformed?
 4. unrelated: does the picture show something else than what its narrator line says?
-Most pictures have none of these. Light, weather, colours and missing details of the prompt do not count.
+{person}Most pictures have none of these. Light, weather, colours and missing details of the prompt do not count.
 Set a question to true only when you see it in that picture, and then name what you see in "what".
 Answer with JSON only, one item per picture in order:
 {{"pictures": [{{"n": 1, "later": false, "writing": false, "body": false, "unrelated": false, "what": ""}}]}}"""
@@ -556,7 +569,7 @@ def judge(todo, items, subject, cache_file):
     machine's GPUs (vision_local.py, no API calls), then by the Gemini key for any it could not answer. A picture
     already in the cache with the same bytes is never looked at again, in this run or the next: a run that stops
     goes on from the picture it reached instead of from the first one."""
-    question = lambda x: FIT.format(subject=subject, line=items[x][1][:400], prompt=items[x][0][:300])
+    question = lambda x: FIT.format(person=person_question(), subject=subject, line=items[x][1][:400], prompt=items[x][0][:300])
     # off until a model passes the canary: Qwen2.5-VL-3B missed it on every film and its load cost half an hour of GPU
     if todo and os.getenv("VISION_LOCAL", "0") == "1" and shutil.which("nvidia-smi"):
         test = canary(cache_file.parent)
@@ -576,7 +589,7 @@ def judge(todo, items, subject, cache_file):
     lock = threading.Lock()
 
     def look(group):
-        parts = [FIT_MANY.format(subject=subject, n=len(group))]
+        parts = [FIT_MANY.format(person=person_question(), subject=subject, n=len(group))]
         for k, path in enumerate(group, 1):
             parts += [f'Picture {k}. The narrator says: "{items[path][1][:400]}". It was drawn from: "{items[path][0][:300]}"', path]
         got = writer.see(parts) if len(group) > 1 else {"pictures": [writer.see([question(group[0]), group[0]])]}
@@ -673,7 +686,8 @@ def check_pictures(s, plans, folder):
         for path in todo:  # the picture and everything made from it (cut out layers, pose frames)
             for f in path.parent.glob(f"{path.stem}.*"):
                 f.unlink()
-        kaggle_gpu.pictures([(f"{items[x][0]}, true to {subject}", items[x][2] + 1000 * (attempt + 1), x,
+        same = "" if visuals.cast() else f", true to {subject}"
+        kaggle_gpu.pictures([(f"{items[x][0]}{same}", items[x][2] + 1000 * (attempt + 1), x,
                               avoid_of(verdict[x])) for x in todo], [])
     (folder / "picture_check.json").write_text(json.dumps({
         "checked": len(items) - len(unread), "fit": len(items) - len(todo) - len(unread),
@@ -970,6 +984,7 @@ def build(folder):
         writer.add_pictures(folder)
     s = writer.read_script(folder / "script.md")
     os.environ["HOOK"] = s["hook"]
+    os.environ["STORY_CAST"] = str((folder / "parts" / "cast.json").resolve())
     print(f"build: {s['title']}")
     # the edit plan only needs the script text, so Gemini plans while the Mac speaks (a busy Gemini cost an hour
     # when the two ran one after the other)
@@ -1105,6 +1120,7 @@ if __name__ == "__main__":
     made = []
     if a.mode == "check":  # only the picture check, on the pictures already in the folder (cloud.py check)
         s = writer.read_script(Path(a.target) / "script.md")
+        os.environ["STORY_CAST"] = str((Path(a.target) / "parts" / "cast.json").resolve())
         check_pictures(s, writer.edits(Path(a.target), s), Path(a.target))
         sys.exit()
     if a.mode == "build":

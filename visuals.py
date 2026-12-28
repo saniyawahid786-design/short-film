@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -156,9 +157,10 @@ STYLES = {
                "text, letters, words, signs, watermark, logo, signature, deformed hands, extra fingers, extra limbs, "
                "blurry, low quality",
                {"CLIPS": "0", "GRADE": "0", "BURN_SUBS": "1", "CARD": "1", "LANGUAGE": "hi", "FX_TITLES": "0",
-                "SD_MODEL": "stabilityai/stable-diffusion-xl-base-1.0",
-                "LORA": "ByteDance/SDXL-Lightning:1.0:sdxl_lightning_8step_lora.safetensors,artificialguybr/3DRedmond-V1:0.8",
-                "SD_SIZE": "1344x768", "SD_STEPS": "8", "SD_SCHEDULER": "trailing", "SD_CFG": "2", "UPSCALE": "1"}),
+                # FLUX.2 klein 4B (Apache 2.0) draws every person from one portrait of them (kaggle_gpu.py): with SDXL a
+                # man and a woman in one prompt swapped their clothes, and nobody looked the same twice
+                "SD_MODEL": "black-forest-labs/FLUX.2-klein-4B", "LORA": "", "SD_SIZE": "1344x768", "SD_STEPS": "4",
+                "SD_CFG": "1", "UPSCALE": "1"}),
 }
 SHORT = {"sketch": "pencil sketch on white paper, animation concept art", "kahani": "3D animated movie still",
          "storybook": "storybook illustration"}
@@ -346,13 +348,37 @@ def check(img):
                          "wasted. Send this log.")
 
 
+def cast():
+    """The people of the story being made (parts/cast.json, its path in STORY_CAST): name -> sex, age, look, voice."""
+    f = os.getenv("STORY_CAST", "")
+    return json.loads(Path(f).read_text(encoding="utf-8")) if f and Path(f).exists() else {}
+
+
+def named(prompt):
+    """A story's picture line "[Karim+Amina] scene" as (names, scene); any other prompt has no names."""
+    m = re.match(r"\[([^\]]*)\]\s*(.*)", prompt, re.S)
+    return ([n for n in m.group(1).split("+") if n in cast()], m.group(2)) if m else ([], prompt)
+
+
+def portrait(name):
+    """The one picture of a person that all their other pictures are drawn from."""
+    return (f"Portrait of one person alone: {cast()[name]['look']}. Seen from the knees up, facing the viewer, calm "
+            f"face, plain light grey background, even light. {STYLES['kahani'][0]}")
+
+
 def compose(prompt):
     """(text, avoid) the picture model gets for one scene: the scene goes first, so it never loses to the look."""
-    if "|look:" in prompt:  # the thumbnail's own picture, in its design's look
-        scene, key = prompt.rsplit("|look:", 1)
-        look, avoid = THUMB_LOOKS[key]
+    scene, _, key = prompt.partition("|look:")
+    look, short, avoid = (THUMB_LOOKS[key][0], "", THUMB_LOOKS[key][1]) if key else style()  # a thumbnail's own look
+    if prompt.startswith("["):  # each person by name, by their portrait (image 1, image 2) and in words
+        names, scene = named(scene)
+        who = " ".join(f"{n} is the person in image {k}, {cast()[n]['look']}: keep the face, hair, age and clothes of "
+                       f"image {k}." for k, n in enumerate(names, 1))
+        many = {0: "Nobody is in the picture.", 1: "Only this one person is in the picture."}.get(
+            len(names), "Only these two people are in the picture, each in their own clothes.")
+        return f"{scene}. {who} {many} {look}", avoid
+    if key:
         return f"{scene}, {look}", avoid
-    look, short, avoid = style()
     return f"{short}, {people(prompt)}{wide(prompt)}, {look}", f"{avoid}, {absent(prompt)}"
 
 

@@ -69,8 +69,41 @@ def long_prompt(pipe, text, avoid, dev):
                 negative_pooled_prompt_embeds=neg_pooled)
 
 
+FLUX = "FLUX.2" in SET["model"]
+SAID = {}  # FLUX: every prompt's text embedding, made before the picture model is loaded
+
+
+def read_prompts():
+    """The text encoder of FLUX.2 klein is as big as its picture model and a T4 holds only one of them: it reads every
+    prompt first, on one GPU, and leaves."""
+    import gc, torch
+    from diffusers import Flux2KleinPipeline
+    pipe = Flux2KleinPipeline.from_pretrained(SET["model"], transformer=None, vae=None, torch_dtype=torch.bfloat16)
+    pipe.text_encoder.to("cuda:0")
+    for text in dict.fromkeys([*SET["cast"].values(), *(j["text"] for j in JOBS)]):
+        with torch.no_grad():
+            SAID[text] = pipe.encode_prompt(text, device="cuda:0")[0].cpu()
+    del pipe
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def klein(dev):
+    import torch
+    from diffusers import Flux2KleinPipeline
+    pipe = Flux2KleinPipeline.from_pretrained(SET["model"], text_encoder=None, tokenizer=None, torch_dtype=torch.bfloat16)
+    pipe.to(dev)
+    pipe.vae.to(torch.float32)  # a T4 has no 16 bit "bfloat" convolutions
+    decode = pipe.vae.decode
+    pipe.vae.decode = lambda z, **kw: decode(z.to(torch.float32), **kw)
+    pipe.set_progress_bar_config(disable=True)
+    return pipe
+
+
 def load(dev):
     import torch
+    if FLUX:
+        return klein(dev), None
     from diffusers import (AutoencoderKL, DPMSolverMultistepScheduler, EulerDiscreteScheduler,
                            StableDiffusionXLImg2ImgPipeline, StableDiffusionXLPipeline)
     vae = AutoencoderKL.from_pretrained("madebyollin/sdxl-vae-fp16-fix", torch_dtype=torch.float16)
@@ -138,6 +171,8 @@ def repaint(fill, net, img, mask, emb, gen, dev):
     with torch.no_grad():
         out = net(x, m)[0].permute(1, 2, 0).clamp(0, 1).cpu().numpy()
     filled = Image.fromarray((out * 255).astype("uint8")).resize(img.size)
+    if fill is None:
+        return filled
     hole = Image.fromarray(grow * 255)
     return fill(image=filled, mask_image=hole, strength=0.3, num_inference_steps=round(SET["steps"] / 0.3),
                 guidance_scale=SET["cfg"], width=img.width, height=img.height, generator=gen, **emb).images[0]
@@ -166,15 +201,26 @@ def draw(gpu, jobs):
         except Exception as err:
             print("cut out off:", str(err)[:200], flush=True)
             net = painter = None
-    from diffusers import StableDiffusionXLInpaintPipeline
-    fill, plate_emb = StableDiffusionXLInpaintPipeline(**pipe.components), None
+    fill, plate_emb, faces = None, None, {}
+    if not FLUX:
+        from diffusers import StableDiffusionXLInpaintPipeline
+        fill = StableDiffusionXLInpaintPipeline(**pipe.components)
     w, h = SET["width"], SET["height"]
+
+    def paint(text, seed, w, h, refs=None):
+        return pipe(image=refs or None, prompt_embeds=SAID[text].to(dev), num_inference_steps=SET["steps"], width=w,
+                    height=h, guidance_scale=1.0, generator=torch.Generator(dev).manual_seed(seed)).images[0]
+    for name in dict.fromkeys(n for j in jobs for n in j.get("who", [])):  # the same seed on both GPUs, the same face
+        faces[name] = paint(SET["cast"][name], 7, 768, 768)
     for j in jobs:
         t = time.time()
-        with torch.no_grad():
-            emb = long_prompt(pipe, j["text"], j["avoid"], dev)
         gen = torch.Generator(dev).manual_seed(j["seed"])
-        if j.get("src"):
+        if not FLUX:
+            with torch.no_grad():
+                emb = long_prompt(pipe, j["text"], j["avoid"], dev)
+        if FLUX:
+            img = paint(j["text"], j["seed"], w, h, [faces[n] for n in j.get("who", [])])
+        elif j.get("src"):
             src = Image.open(f"{OUT}/{j['src']}.png").convert("RGB").resize((w, h), Image.LANCZOS)
             s = SET["strength"]
             img = redraw(image=src, strength=s, num_inference_steps=round(max(2, SET["steps"] - 1) / s),
@@ -188,7 +234,7 @@ def draw(gpu, jobs):
             share = (__import__("numpy").asarray(mask) > 127).mean()
             if 0.02 < share < 0.55:  # the Mac checks the shape again; this only saves repainting hopeless ones
                 mask.save(f"{OUT}/{j['id']}.mask.png")
-                if plate_emb is None:
+                if plate_emb is None and not FLUX:
                     with torch.no_grad():
                         plate_emb = long_prompt(pipe, SET["plate"], SET["plate_avoid"], dev)
                 repaint(fill, painter, img, mask, plate_emb, torch.Generator(dev).manual_seed(j["seed"]), dev).save(
@@ -202,8 +248,11 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "diffusers",
 # the old torchao in Kaggle's image makes the new peft refuse to load a LoRA; nothing here needs torchao
 subprocess.run([sys.executable, "-m", "pip", "uninstall", "-q", "-y", "torchao"])
 import torch
-from diffusers import StableDiffusionXLPipeline
-StableDiffusionXLPipeline.download(SET["model"], variant="fp16", torch_dtype=torch.float16)  # once for both GPUs
+if FLUX:
+    read_prompts()
+else:
+    from diffusers import StableDiffusionXLPipeline
+    StableDiffusionXLPipeline.download(SET["model"], variant="fp16", torch_dtype=torch.float16)  # once for both GPUs
 gpus = max(1, torch.cuda.device_count())
 # a picture and its pose frames stay on one GPU: the pose frames start from that picture
 groups = [[j] + [m for m in JOBS if m.get("src") == j["id"]] for j in JOBS if not j.get("src")]
@@ -253,7 +302,7 @@ def pictures(todo, moves):
 
     def job(p, seed, dst, more=""):
         text, avoid = visuals.compose(p)
-        return {"id": ids[dst], "seed": seed, "cut": cut(p), "text": text, "avoid": f"{more}, {avoid}" if more else avoid}
+        return {"id": ids[dst], "seed": seed, "cut": cut(p), "who": visuals.named(p)[0], "text": text, "avoid": f"{more}, {avoid}" if more else avoid}
     jobs = [job(*t) for t in todo]
     jobs += [{"id": f"{ids[src]}m{k}", "src": ids[src], "seed": seed, "cut": cut(p),
               **dict(zip(("text", "avoid"), visuals.compose(p)))} for k, (p, seed, src, dst) in enumerate(moves) if src in ids]
@@ -263,7 +312,7 @@ def pictures(todo, moves):
     settings = {"model": os.getenv("SD_MODEL", "lykon/dreamshaper-xl-lightning"), "lora": os.getenv("LORA", ""),
                 "scheduler": os.getenv("SD_SCHEDULER", ""), "steps": int(os.getenv("SD_STEPS") or 6),
                 "cfg": float(os.getenv("SD_CFG", "2")), "width": w, "height": h,
-                "strength": float(os.getenv("POSE_STRENGTH", "0.5")),
+                "strength": float(os.getenv("POSE_STRENGTH", "0.5")), "cast": {n: visuals.portrait(n) for n in visuals.cast()},
                 "plate": f"empty background, scenery only, nobody there, {visuals.style()[0]}",
                 "plate_avoid": f"{visuals.style()[2]}, person, people, man, woman, child, figure, face, crowd, animal, horse"}
 

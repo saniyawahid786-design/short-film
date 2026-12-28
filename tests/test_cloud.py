@@ -1328,19 +1328,25 @@ class Story(unittest.TestCase):
     """Kahaniverse: the Roman captions and the Devanagari the voice reads stay word for word together."""
 
     def answer(self, prompt, as_json=False, temp=0.8, fast=False, role=None):
+        import re
+        if prompt.startswith("Title of"):
+            return {"ideas": [{"secret": "the rotis are for two proud orphans"}]}
         if prompt.startswith("Plan a"):
-            return {"title": "Chacha Ki Rotiyan", "hook": "Chacha har raat 10 ROTIYAN kyun jalate the?", "thumb": "Jali Rotiyan",
-                    "thumb_picture": "Karim, a 62 year old man with a white beard, crying at his oven", "cast": [{"name": "Karim", "look": "62 year old man, white beard"}], "places": [],
+            return {"hook": "Chacha har raat 10 ROTIYAN kyun jalate the?", "thumb": "Jali Rotiyan", "thumb_who": "Karim",
+                    "thumb_picture": "Karim crying at his oven", "clue": "ten burnt rotis", "places": [],
+                    "cast": [{"name": "Karim", "sex": "man", "age": 62, "look": "thin, white beard", "clothes": "a red saree"},
+                             {"name": "Amina", "sex": "woman", "age": 30, "look": "round face", "clothes": "blue salwar kameez"}],
                     "chapters": [{"title": f"Hissa {k}", "brief": "b"} for k in range(4)]}
-        if prompt.startswith("Pictures"):
-            import re
-            return {"prompts": ["Karim at his oven"] * int(re.search(r"exactly (\d+) prompts", prompt).group(1))}
+        if prompt.startswith("You draw"):
+            n = int(re.search(r"exactly (\d+) items", prompt).group(1))
+            return {"shots": [{"who": ["Karim", "Nobody Known"], "shot": "close", "scene": "Karim looks into the oven"}] * n}
         if prompt.startswith("Write each"):
             return {"roman": ["galat"]}
         n = prompt.count("Hissa")
-        return {"paragraphs": [{"hi": f"करीम चाचा रोज़ रात रोटी बनाते थे {n}. दुकान छोटी थी.",
-                                "roman": f"Karim chacha roz raat roti banate the {n}. Dukaan chhoti thi."},
-                               {"hi": "मालिक ने हिसाब देखा.", "roman": "Maalik ne hisaab dekha jaldi."}]}
+        return {"paragraphs": [[{"who": "narrator", "feel": "tense", "hi": f"करीम चाचा रोज़ रात रोटी जलाते थे {n}.",
+                                 "roman": f"Karim chacha roz raat roti jalate the {n}."},
+                                {"who": "Amina", "feel": "angry", "hi": "“चाचा, ये क्या है?”", "roman": "Chacha, ye kya hai?"}],
+                               [{"who": "stranger", "feel": "odd", "hi": "मालिक ने हिसाब देखा.", "roman": "Maalik ne hisaab dekha jaldi."}]]}
 
     def test_the_script_keeps_roman_and_hindi_word_for_word(self):
         sys.path.insert(0, str(ROOT / "documentary"))
@@ -1398,7 +1404,8 @@ class Story(unittest.TestCase):
             path, todo = make.thumb_picture(folder)
             self.assertEqual(len(todo), 1)
             text, avoid = visuals.compose(todo[0][0])
-            self.assertIn("crying at his oven, 3D animated movie poster", text)
+            self.assertIn("Karim crying at his oven", text)
+            self.assertIn("3D animated movie poster", text)
             self.assertNotIn("|look:", text + avoid)
             Image.new("RGB", (1600, 900), (120, 60, 30)).save(path)
             self.assertEqual(make.thumb_picture(folder)[1], [], "drawn once")
@@ -1467,6 +1474,63 @@ class Story(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(writer, "llm", answer):
             story.script("Ek Pita Ka Faisla", 1, Path(d), "premise", "pyar")
             s = writer.read_script(Path(d) / "script.md")
-        self.assertIn("Title: Ek Pita Ka Faisla", asked[0])
-        self.assertIn("Four acts in 2 chapters", asked[0])
+        plan = next(x for x in asked if x.startswith("Plan a"))
+        self.assertIn("Title: Ek Pita Ka Faisla", plan)
+        self.assertIn("Four acts in 2 chapters", plan)
+        self.assertIn("two proud orphans", plan, "the ideas reach the plan")
         self.assertEqual((s["title"], len(s["chapters"])), ("Ek Pita Ka Faisla", 2))
+
+    def test_every_line_keeps_who_says_it_and_how(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = self.film(d)
+            lines = json.loads((folder / "parts" / "lines.json").read_text())
+            hindi = json.loads((folder / "parts" / "hindi.json").read_text())
+        talk = next(v for k, v in lines.items() if "ye kya hai" in k)
+        self.assertEqual([(who, feel) for who, feel, _ in talk], [("narrator", "tense"), ("Amina", "angry")])
+        self.assertEqual(lines["Maalik ne hisaab dekha."], [["narrator", "calm", 4]], "a name nobody has is the narrator")
+        self.assertTrue(all(sum(n for *_, n in v) == len(k.split()) == len(hindi[k].split()) for k, v in lines.items()))
+
+    def test_a_man_never_gets_a_saree_and_each_person_is_drawn_from_their_own_portrait(self):
+        import visuals
+        with tempfile.TemporaryDirectory() as d:
+            folder = self.film(d)
+            with mock.patch.dict(os.environ, {"STORY_CAST": str(folder / "parts" / "cast.json"), "STYLE": "kahani"}):
+                self.assertIn("62 year old Indian man, thin, white beard, wearing a cream kurta", visuals.cast()["Karim"]["look"])
+                line = "[Karim+Amina] medium shot: Karim gives Amina a coin"
+                self.assertEqual(visuals.named(line), (["Karim", "Amina"], "medium shot: Karim gives Amina a coin"))
+                text, _ = visuals.compose(line)
+                self.assertIn("Karim is the person in image 1, a 62 year old Indian man", text)
+                self.assertIn("Amina is the person in image 2, a 30 year old Indian woman", text)
+                self.assertIn("Nobody is in the picture", visuals.compose("[] close up of the object: burnt rotis")[0])
+                import make
+                self.assertIn("Amina is a 30 year old Indian woman", make.person_question())
+                self.assertEqual(make.faults({"person": True, "what": "a man in a saree"}), "person: a man in a saree")
+            self.assertIn("> [Karim] close up of the face: Karim looks into the oven", (folder / "script.md").read_text())
+
+    def test_each_person_speaks_with_their_own_voice(self):
+        import voice
+        said = []
+
+        def vox(text, style, ref=None, seed=0):
+            import numpy as np
+            said.append((text, style, ref))
+            return np.full(round(0.4 * len(text.split()) * voice.SR), 0.1, "float32")
+        with tempfile.TemporaryDirectory() as d:
+            folder = self.film(d)
+            clip = Path(d) / "me.wav"
+            clip.write_bytes(b"")
+            with mock.patch.dict(os.environ, {"STORY_CAST": str(folder / "parts" / "cast.json")}), \
+                    mock.patch.object(voice, "vox", vox), mock.patch.object(voice, "vocals", lambda p: "me.clean.wav"):
+                words = voice.speak("Ruko zara.\nKya hua?", Path(d) / "a.wav", engine="voxcpm", voice=str(clip),
+                                    say=["रुको ज़रा.", "क्या हुआ?"], roles=[[["narrator", "tense", 1], ["Amina", "scared", 1]], None])
+        self.assertEqual([w for _, _, w in words], ["Ruko", "zara.", "Kya", "hua?"])
+        lines = [x for x in said if x[0] in ("रुको", "ज़रा.", "क्या हुआ?")]
+        self.assertEqual([x[2] == "me.clean.wav" for x in lines], [True, False, True])
+        self.assertIn("frightened", lines[1][1])
+        self.assertTrue(any("30 year old Indian woman" in style for _, style, _ in said), "her voice is made from her description")
+
+    def test_the_feelings_of_the_story_all_have_a_way_of_speaking(self):
+        sys.path.insert(0, str(ROOT / "documentary"))
+        import story
+        import voice
+        self.assertEqual(set(story.FEELS), set(voice.FEELS))

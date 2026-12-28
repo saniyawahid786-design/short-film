@@ -90,7 +90,7 @@ def install(stage):
     if stage == "research":
         chromium()
     if stage == "gpu":
-        voice_model(pip)
+        (story_voices if re.search(r"^TTS=voxcpm$", (HOME / ".env").read_text(), re.M) else voice_model)(pip)
     if stage == "check":
         sh(pip + ["transformers>=5.10", "accelerate"])
     if stage == "part":
@@ -104,6 +104,17 @@ def install(stage):
         # a card is drawn here once, so a broken browser stops the run now instead of making a film without cards
         sh([sys.executable, "-c", "import os, fx, hf; os.environ['STRICT'] = '1'; fx.ready(); p = hf.page(); "
             "p.set_content('<h1>ok</h1>'); p.close(); print('effects and cards ok')"], cwd=HOME)
+
+
+def story_voices(pip):
+    """VoxCPM2, which gives every person of a story a voice, and demucs, which takes the music out of the narrator's
+    clip. Without their pins (gradio, funasr, an older datasets), so Kaggle's own torch stays. Tried here, so a
+    broken voice stops the run in minutes."""
+    sh(pip + ["--no-deps", "voxcpm==2.0.3", "demucs"])
+    sh(pip + ["einops", "pydantic", "librosa", "julius", "safetensors", "accelerate", "transformers>=5.10"])
+    sh([sys.executable, "-c", "import voice, torch; torch.jit.script = getattr(torch.jit, 'script', lambda f=None, **_: f "
+        "or (lambda g: g)); import voxcpm, demucs.apply, demucs.pretrained; "
+        "print('story voices ok, torch', torch.__version__, 'cuda', torch.cuda.is_available())"], cwd=HOME)
 
 
 def voice_model(pip):

@@ -23,10 +23,12 @@ def clean(word):
 
 
 def sentences(words):
+    """The words said in one breath: up to the end of a sentence with a pause after it. A line the voice spoke in one
+    go (voxcpm) keeps its sentences together, its guessed times are only sure at both ends."""
     group = []
-    for i, (_, _, w) in enumerate(words):
+    for i, (_, end, w) in enumerate(words):
         group.append(i)
-        if re.search(r"[.!?…][\"')\]]*$", w):
+        if re.search(r"[.!?…][\"')\]]*$", w) and (i + 1 == len(words) or words[i + 1][0] - end > 0.05):
             yield group
             group = []
     if group:

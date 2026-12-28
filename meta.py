@@ -130,17 +130,9 @@ pack.run(kbench.llm)
 '''
 
 
-def research(topic, folder):
-    """Long YouTube videos for the topic with views, and the median views per title pattern."""
-    exe = Path(sys.executable).with_name("yt-dlp")
-    # a dramatic title finds little; the person or event in it (the part in brackets, else the part before ":") is
-    # what people search for
-    inner = re.search(r"\(([^)]+)\)", topic)
-    subject = inner.group(1) if inner else re.split(r"[:|]", topic)[0]
-    seen = {}
-    queries = [subject.strip(), f"{subject.strip()} history documentary", topic]
-    if os.getenv("STYLE") == "kahani":  # a story's title is rarely searched; the kind of story is
-        queries = [topic, f"{subject.strip()} hindi kahani", "emotional hindi kahani", "moral story in hindi"]
+def look_up(queries):
+    """Long YouTube videos for some searches, the most viewed first (yt-dlp, no login)."""
+    exe, seen = Path(sys.executable).with_name("yt-dlp"), {}
     for query in dict.fromkeys(queries):
         out = subprocess.run([str(exe) if exe.exists() else "yt-dlp", f"ytsearch40:{query}", "--flat-playlist", "-j",
                               "--no-warnings"], capture_output=True, text=True, timeout=180).stdout
@@ -149,7 +141,19 @@ def research(topic, folder):
             if v.get("view_count") and (v.get("duration") or 0) > 180:
                 seen[v["id"]] = {"title": v["title"], "views": int(v["view_count"]), "channel": v.get("channel", ""),
                                  "minutes": round(v["duration"] / 60)}
-    videos = sorted(seen.values(), key=lambda v: -v["views"])
+    return sorted(seen.values(), key=lambda v: -v["views"])
+
+
+def research(topic, folder):
+    """Long YouTube videos for the topic with views, and the median views per title pattern."""
+    # a dramatic title finds little; the person or event in it (the part in brackets, else the part before ":") is
+    # what people search for
+    inner = re.search(r"\(([^)]+)\)", topic)
+    subject = inner.group(1) if inner else re.split(r"[:|]", topic)[0]
+    queries = [subject.strip(), f"{subject.strip()} history documentary", topic]
+    if os.getenv("STYLE") == "kahani":  # a story's title is rarely searched; the kind of story is
+        queries = [topic, f"{subject.strip()} hindi kahani", "emotional hindi kahani", "moral story in hindi"]
+    videos = look_up(queries)
     stats = []
     for name, test in PATTERNS.items():
         yes = [v["views"] for v in videos if test(v["title"])]

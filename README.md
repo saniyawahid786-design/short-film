@@ -30,9 +30,11 @@ flowchart LR
 ```
 
 1. **Story.** `documentary/story.py` writes 4 to 6 chapters. The voice reads Hindi script and the screen shows the same
-   words in Roman Hinglish. A chapter that repeats itself is written again.
-2. **Voice and pictures.** Chatterbox speaks in the cloned voice. SDXL draws a picture for every one or two sentences.
-   Gemini looks at each picture and a wrong one is drawn again.
+   words in Roman Hinglish. It looks up which titles of this kind people click on YouTube, thinks of six ideas and takes
+   the one whose end is hardest to guess. An editor pass then cuts what is dull.
+2. **Voice and pictures.** VoxCPM2 speaks. The narrator has the owner's own voice, and every person of the story has a
+   voice made for them. FLUX.2 klein draws each person once, then draws every scene from that portrait, so faces and
+   clothes stay the same. Gemini looks at each picture and a wrong one is drawn again.
 3. **Render.** Every chapter is rendered on its own machine at the same time. The picture sits in a card, the question
    of the story stays on top, and the spoken word lights up below.
 4. **Join.** The chapters are put together. 15 quality checks run on the film, then the title, description, tags and
