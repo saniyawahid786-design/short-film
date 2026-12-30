@@ -29,8 +29,11 @@ HW = "h264_videotoolbox" in subprocess.run([FFMPEG, "-hide_banner", "-encoders"]
 FAST = ["-c:v", "h264_videotoolbox", "-b:v", "40M"] if HW else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", 16]
 FINAL = ["-c:v", "h264_videotoolbox", "-b:v", "8M"] if HW else ["-c:v", "libx264", "-preset", "veryfast", "-crf", 20]
 
-VOICE_CHAIN = ("highpass=f=70,equalizer=f=200:t=q:w=1:g=1.5,equalizer=f=3500:t=q:w=1.2:g=2,"
-               "acompressor=threshold=-20dB:ratio=3:attack=8:release=150:makeup=2,loudnorm=I=-16:TP=-1.5:LRA=9")
+def voice_chain():
+    """EQ, compressor and loudness of the narration. The story voices are mixed already: no treble is added to them."""
+    treble = "" if os.getenv("TTS") == "voxcpm" else "equalizer=f=3500:t=q:w=1.2:g=2,"
+    return (f"highpass=f=70,equalizer=f=200:t=q:w=1:g=1.5,{treble}"
+            "acompressor=threshold=-20dB:ratio=3:attack=8:release=150:makeup=2,loudnorm=I=-16:TP=-1.5:LRA=9")
 
 
 def ffmpeg(*args, cwd=None):
@@ -160,13 +163,20 @@ def glide(pictures, frames, start, end, extra=None):
     """Camera move with easing and sub pixel steps (ffmpeg's crop and scale move in whole pixels, so slow moves
     stutter). Movement frames take turns every POSE_SECONDS. extra: {"caption": spec, "air": kind, "intro": "sparkle"}
     adds a caption, drifting particles and a sparkle opening; a picture with a cut out character also breathes and
-    gets parallax (motion.py)."""
+    gets parallax (motion.py). "talk": the seconds in which the person in the picture has the mouth open; the rest of
+    the time the picture with the closed mouth is shown."""
     full = size()
     card = os.getenv("CARD") == "1"
     w, h = card_box(*full)[:2] if card else full
     extra = extra or {}
     imgs = [Image.open(p).convert("RGB") for p in pictures]
     parts = [motion.layers(p) for p in pictures]
+    talk, shut = extra.get("talk"), pictures[0].with_suffix(".shut.jpg")
+    if talk is not None and shut.exists():
+        parts = [parts[0], motion.lips(pictures[0], shut, parts[0])]
+        imgs = [imgs[0], Image.open(shut).convert("RGB")]
+    else:
+        talk = None
     hold = round(float(os.getenv("POSE_SECONDS", "0.6")) * FPS)
     iw, ih = imgs[0].size
     base = min(iw / w, ih / h)
@@ -187,7 +197,7 @@ def glide(pictures, frames, start, end, extra=None):
         if extra.get("move") == "shake":  # an impact: a hard jolt that settles within half a second
             kick = 0.012 * iw * math.exp(-5 * (n % (FPS * 2)) / FPS)
             ox, oy = ox + kick * math.sin(n * 2.1), oy + kick * math.cos(n * 1.7)
-        k = min(n // hold, len(imgs) - 1)
+        k = min(n // hold, len(imgs) - 1) if talk is None else int(not any(a <= n / FPS < b for a, b in talk))
         if parts[k]:
             img = motion.draw_layers(*parts[k], w, h, sc, ox, oy, n / FPS)
         else:
@@ -280,7 +290,7 @@ def merge(segs, starts, fade, tmp, level=0):
 
 def clean_voice(audio, out):
     """The narration through the voice chain (EQ, compressor, loudness), ready to mix."""
-    ffmpeg("-i", audio, "-af", VOICE_CHAIN, "-ar", 48000, "-ac", 1, out)
+    ffmpeg("-i", audio, "-af", voice_chain(), "-ar", 48000, "-ac", 1, out)
     return out
 
 
@@ -326,7 +336,7 @@ def chapter(shots, audio, dur, words, out, mixed=False, hold=None, last=None):
     if os.getenv("BURN_SUBS", "0") == "1":
         ass(words, tmp / "subs.ass")
         look.append(f"subtitles=subs.ass:fontsdir={Path('assets/fonts').resolve()}")
-    chain = "loudnorm=I=-14:TP=-1.5:LRA=11" if mixed else VOICE_CHAIN
+    chain = "loudnorm=I=-14:TP=-1.5:LRA=11" if mixed else voice_chain()
     inputs, graph, top = fx.overlay_graph("0:v", overlays, 2)
     graph.append(f"[{top}]{','.join(look) or 'null'}[vout]")
     ffmpeg("-i", video.name, "-i", audio.resolve(), *inputs, "-filter_complex", ";".join(graph), "-map", "[vout]",

@@ -14,6 +14,7 @@ secrets/
 
 # personal voice and media that is not ours to share
 assets/*.wav
+assets/my_voice.txt
 assets/voice_refs/
 assets/music/
 assets/sfx/

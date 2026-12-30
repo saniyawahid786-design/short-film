@@ -248,12 +248,20 @@ def as_text(pars):
     return "\n\n".join("\n".join(f"{x['who']} ({x['feel']}): {x['hi']}" for x in p) for p in pars)
 
 
-def picture(shot, cast, fallback):
+def teller(said, a, b):
+    """Who says most of the words a to b of a paragraph. said: its lines [[who, feeling, number of words]]."""
+    names = [who for who, _, n in said for _ in range(n)][a:b]
+    return max(dict.fromkeys(names), key=names.count, default="narrator")
+
+
+def picture(shot, cast, fallback, says="narrator"):
     """One picture line of script.md: "[Karim] close up of the face: Karim counts the coins". The names stand in front;
-    visuals.compose puts the look of each in their place."""
+    visuals.compose puts the look of each in their place. A person seen alone while they say the line is drawn speaking."""
     shot = shot if isinstance(shot, dict) else {"scene": str(shot or "")}
     who = [n for n in shot.get("who") or [] if n in cast][:2]
     frame = FRAMES.get(shot.get("shot"), FRAMES["medium"])
+    if who == [says] and frame in (FRAMES["close"], FRAMES["medium"]):
+        frame += ", speaking"
     return f"[{'+'.join(who)}] {frame}: {' '.join((shot.get('scene') or fallback).split())}"
 
 
@@ -314,14 +322,19 @@ def script(title, minutes, folder, premise="", genre=""):
         groups = [[b for par in writer.beats(roman(p), WORDS) for b in par] for p in pars]
         hindi.update((roman(p), " ".join(x["hi"] for x in p)) for p in pars)
         spoken.update((roman(p), [[x["who"], x["feel"], len(x["hi"].split())] for x in p]) for p in pars)
-        beats = [b for g in groups for b in g]
+        beats, says = [b for g in groups for b in g], []
+        for p, g in zip(pars, groups):
+            at = 0
+            for b in g:
+                says.append(teller(spoken[roman(p)], at, at + len(b.split())))
+                at += len(b.split())
         f = parts / f"shots{i:02d}.json"
         if not f.exists():
             writer.say(f"picture list for chapter {i} of {len(chapters)}")
             got = writer.llm(SHOTS.format(title=title, cast=shown, places=places, n=len(beats), frames=", ".join(FRAMES),
                                           beats="\n".join(f"{k}. {b}" for k, b in enumerate(beats, 1))),
                              as_json=True, temp=0.6, fast=True).get("shots", [])
-            keep(f, [picture(got[k] if k < len(got) else {}, cast, b) for k, b in enumerate(beats)])
+            keep(f, [picture(got[k] if k < len(got) else {}, cast, b, says[k]) for k, b in enumerate(beats)])
         md += [f"## {c['title']}", f"card: {c.get('card') or c['title']}", f"visuals: {c['title']}", ""]
         pics = iter(read(f))
         for g in groups:  # a paragraph of the story stays one paragraph: the voice pauses between them, not between beats

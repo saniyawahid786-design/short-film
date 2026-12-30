@@ -71,7 +71,8 @@ cp .env.example .env
 | `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 | `google.json` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN_YOUTUBE`, `GOOGLE_REFRESH_TOKEN_DRIVE`, `GOOGLE_REFRESH_TOKEN`, `DRIVE_FOLDER_ID` |
 
-3. Put 10 to 15 seconds of the narrator's voice, with no music, in `assets/my_voice.wav`.
+3. Put 10 to 15 seconds of the narrator's voice, with no music, in `assets/my_voice.wav`, and the words
+   said in it, in Hindi script, in `assets/my_voice.txt`. With the words, calm lines keep the pace and pitch of the clip.
 4. Put music in `assets/music/<mood>/` and sounds in `assets/sfx/<name>/`. Without them simple sounds are made.
 5. Write `plan.json`:
 

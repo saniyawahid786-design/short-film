@@ -25,6 +25,7 @@ from pathlib import Path
 from PIL import Image
 
 import cutout
+import motion
 import visuals
 
 # this channel's own account (secrets/kaggle.json) before the Mac's ~/.kaggle, which belongs to another channel;
@@ -80,7 +81,7 @@ def read_prompts():
     from diffusers import Flux2KleinPipeline
     pipe = Flux2KleinPipeline.from_pretrained(SET["model"], transformer=None, vae=None, torch_dtype=torch.bfloat16)
     pipe.text_encoder.to("cuda:0")
-    for text in dict.fromkeys([*SET["cast"].values(), *(j["text"] for j in JOBS)]):
+    for text in dict.fromkeys([*SET["cast"].values(), SET["shut"], *(j["text"] for j in JOBS)]):
         with torch.no_grad():
             SAID[text] = pipe.encode_prompt(text, device="cuda:0")[0].cpu()
     del pipe
@@ -229,6 +230,11 @@ def draw(gpu, jobs):
             img = pipe(num_inference_steps=SET["steps"], guidance_scale=SET["cfg"], width=w, height=h,
                        generator=gen, **emb).images[0]
         img.save(f"{OUT}/{j['id']}.png")
+        if FLUX and j.get("talks"):  # the same picture with the lips closed: the film shows the two in turn
+            try:
+                paint(SET["shut"], j["seed"], w, h, [img]).save(f"{OUT}/{j['id']}.shut.png")
+            except Exception as err:  # an extra: without it the person is only seen in the one picture
+                print("closed mouth not drawn:", str(err)[:120], flush=True)
         if j.get("cut") and net is not None:
             mask = mask_of(net, img, dev)
             share = (__import__("numpy").asarray(mask) > 127).mean()
@@ -302,7 +308,8 @@ def pictures(todo, moves):
 
     def job(p, seed, dst, more=""):
         text, avoid = visuals.compose(p)
-        return {"id": ids[dst], "seed": seed, "cut": cut(p), "who": visuals.named(p)[0], "text": text, "avoid": f"{more}, {avoid}" if more else avoid}
+        return {"id": ids[dst], "seed": seed, "cut": cut(p), "who": visuals.named(p)[0],
+                "talks": bool(visuals.talks(p)), "text": text, "avoid": f"{more}, {avoid}" if more else avoid}
     jobs = [job(*t) for t in todo]
     jobs += [{"id": f"{ids[src]}m{k}", "src": ids[src], "seed": seed, "cut": cut(p),
               **dict(zip(("text", "avoid"), visuals.compose(p)))} for k, (p, seed, src, dst) in enumerate(moves) if src in ids]
@@ -313,6 +320,8 @@ def pictures(todo, moves):
                 "scheduler": os.getenv("SD_SCHEDULER", ""), "steps": int(os.getenv("SD_STEPS") or 6),
                 "cfg": float(os.getenv("SD_CFG", "2")), "width": w, "height": h,
                 "strength": float(os.getenv("POSE_STRENGTH", "0.5")), "cast": {n: visuals.portrait(n) for n in visuals.cast()},
+                "shut": "The same picture. Only the mouth changes: the lips are closed and relaxed. Everything else "
+                        "stays exactly as it is.",
                 "plate": f"empty background, scenery only, nobody there, {visuals.style()[0]}",
                 "plate_avoid": f"{visuals.style()[2]}, person, people, man, woman, child, figure, face, crowd, animal, horse"}
 
@@ -406,6 +415,10 @@ def local(jobs, where, settings):
 
 def arrive(got, png, jid, dst):
     visuals.finish(Image.open(png), dst)
+    shut = next(got.rglob(f"{jid}.shut.png"), None)
+    shut = motion.mouth(Image.open(png), Image.open(shut)) if shut else None
+    if shut:
+        visuals.finish(shut, dst.with_suffix(".shut.jpg"))
     mask, plate = next(got.rglob(f"{jid}.mask.png"), None), next(got.rglob(f"{jid}.plate.png"), None)
     if mask and plate:
         cutout.attach(dst, Image.open(mask), Image.open(plate))

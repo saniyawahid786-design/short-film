@@ -111,8 +111,17 @@ FEELS = {"calm": "calm, warm, slow storytelling voice", "tense": "low, tense, su
          "cold": "cold, flat, distant voice"}
 
 
+def spoken_in(path):
+    """The words said in the narrator's clip (my_voice.txt beside my_voice.wav), or "" when nobody wrote them down."""
+    f = Path(path).with_suffix(".txt")
+    return " ".join(f.read_text(encoding="utf-8").split()) if f.exists() else ""
+
+
 def vocals(path):
-    """The voice alone, without the music under it (demucs), as a clip to clone from."""
+    """The voice alone, without the music under it (demucs), as a clip to clone from. A clip with its words beside it
+    was recorded for this and has no music: it is used as it is."""
+    if spoken_in(path):
+        return str(path)
     out = Path(path).with_suffix(".clean.wav")
     if out.exists():
         return str(out)
@@ -156,15 +165,17 @@ def voxcpm():
     return _vox["model"]
 
 
-def vox(text, style, ref=None, seed=0):
-    """One line as mono sound at SR, its silent ends cut off, at the same loudness for every voice."""
+def vox(text, style, ref=None, seed=0, said=""):
+    """One line as mono sound at SR, its silent ends cut off, at the same loudness for every voice. said: the words of
+    the clip ref; the line is then spoken as if the clip went on, in its own pace and pitch, and takes no style."""
     import numpy as np
     import torch
     import torchaudio.functional as AF
     model, n, best = voxcpm(), len(text.split()), None
+    how = {"text": text, "prompt_wav_path": ref, "prompt_text": said + " "} if said else {"text": f"({style}){text}"}
     for k in range(3):  # a line far too long or short for its words was rambled or cut off: said again
         torch.manual_seed(seed + k)
-        wav = model.generate(text=f"({style}){text}", reference_wav_path=ref, cfg_value=2.0, inference_timesteps=10)
+        wav = model.generate(**how, reference_wav_path=ref, cfg_value=2.0, inference_timesteps=10)
         wav = AF.resample(torch.as_tensor(np.asarray(wav, np.float32)).reshape(1, -1), model.tts_model.sample_rate, SR)[0].numpy()
         loud = np.flatnonzero(np.abs(wav) > 0.02 * (np.abs(wav).max() or 1))
         wav = wav[max(0, loud[0] - 960): loud[-1] + 2400] if loud.size else wav
@@ -199,7 +210,8 @@ def voxcpm_one(text, _rate, _pitch, voice, lines=None):
     for k, (who, feel, n) in enumerate(lines):
         mine, at = told[at:at + n], at + n
         ref = cast_clip(who, people[who]) if who in people else vocals(voice) if os.path.exists(voice) else None
-        wav = vox(" ".join(mine), FEELS.get(feel, FEELS["calm"]), ref, seed=k)
+        said = spoken_in(voice) if ref and who not in people and feel == "calm" else ""
+        wav = vox(" ".join(mine), FEELS.get(feel, FEELS["calm"]), ref, seed=k, said=said)
         dur, ends = len(wav) / SR, [0]
         for w in mine:
             ends.append(ends[-1] + len(w) + 1)
@@ -339,6 +351,8 @@ def narrate(chapters, folder):
     d.mkdir(exist_ok=True)
     setup = "".join(os.getenv(k, "") for k in ("TTS", "VOICE", "VOICE_RATE", "EXAGGERATION", "CFG_WEIGHT", "SPEED",
                                           "SENTENCE_GAP", "PARAGRAPH_GAP", "LANGUAGE"))
+    clip = Path(os.getenv("VOICE") or "none")
+    setup += hashlib.md5(clip.read_bytes()).hexdigest() if clip.is_file() else ""  # a new recording is a new voice
     # a Kahaniverse story: the captions are Roman Hinglish, the voice reads the Devanagari of each paragraph
     hindi = folder / "parts" / "hindi.json"
     hindi = json.loads(hindi.read_text(encoding="utf-8")) if hindi.exists() else {}

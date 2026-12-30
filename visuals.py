@@ -360,6 +360,12 @@ def named(prompt):
     return ([n for n in m.group(1).split("+") if n in cast()], m.group(2)) if m else ([], prompt)
 
 
+def talks(prompt):
+    """Who is seen speaking in a picture line ("[Karim] close up of the face, speaking: ..."), or None."""
+    m = re.match(r"\[([^\]+]+)\] [^:]*, speaking:", prompt or "")
+    return m.group(1) if m and m.group(1) in cast() else None
+
+
 def portrait(name):
     """The one picture of a person that all their other pictures are drawn from."""
     return (f"Portrait of one person alone: {cast()[name]['look']}. Seen from the knees up, facing the viewer, calm "
@@ -376,6 +382,7 @@ def compose(prompt):
                        f"image {k}." for k, n in enumerate(names, 1))
         many = {0: "Nobody is in the picture.", 1: "Only this one person is in the picture."}.get(
             len(names), "Only these two people are in the picture, each in their own clothes.")
+        many += f" {names[0]} is in the middle of a word, the mouth open." if talks(prompt) else ""
         return f"{scene}. {who} {many} {look}", avoid
     if key:
         return f"{scene}, {look}", avoid

@@ -38,7 +38,7 @@ import push  # noqa: E402
 
 CODE = ["*.py", "dashboard.html", "requirements.txt", "topics.txt", "samples", "documentary", "cloud", "fx/package.json",
         "fx/package-lock.json", "fx/remotion", "fx/hf"]
-ASSETS = ["assets/my_voice.wav", "assets/my_voice.ref.wav", "assets/music", "assets/sfx", "assets/fonts",
+ASSETS = ["assets/my_voice.wav", "assets/my_voice.txt", "assets/my_voice.ref.wav", "assets/music", "assets/sfx", "assets/fonts",
           "assets/hyperframes", "assets/maps"]
 SKIP = ("__pycache__", ".DS_Store", ".hyperframes", "node_modules")
 REPO = "saniyawahid786-design/short-film"

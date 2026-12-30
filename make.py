@@ -734,6 +734,23 @@ def source_card(line, folder):
     return path
 
 
+def mouths(ch, words):
+    """[(who, start, end)] for every syllable a person of the story speaks: the moments their mouth is open."""
+    f = Path(os.getenv("STORY_CAST") or "none").with_name("lines.json")
+    told = ch["text"].split()
+    if not f.exists() or len(told) != len(words):
+        return []
+    lines = json.loads(f.read_text(encoding="utf-8"))
+    pars = [" ".join(p.split()) for p in ch["text"].split("\n") if p.strip()]
+    who = [name for p in pars for name, _, n in lines.get(p) or [["narrator", "", len(p.split())]] for _ in range(n)]
+    out = []
+    for name, (a, b, w) in zip(who, words) if len(who) == len(words) else []:
+        if name != "narrator":
+            n = max(1, min(len(re.findall(r"[aeiou]+", w.lower())), int((b - a) / 0.14)))
+            out += [(name, a + (b - a) * k / n, a + (b - a) * (k + 0.6) / n) for k in range(n)]
+    return out
+
+
 def timeline(ch, dur, words, folder, plan=None, first=False):
     """Shots for one chapter: every narration beat gets its picture with a few camera moves, so the shot changes every
     few seconds, then the edit plan lands on the exact words: captions on the picture, full screen cards cut in.
@@ -767,10 +784,11 @@ def timeline(ch, dur, words, folder, plan=None, first=False):
                 credits += [c for _, c in got]
     proof = {i: source_card(p, folder) for i, p in enumerate(prompts) if p and p.lower().startswith("source:")}
     flat = pictures_of(ch, plan, skip=real)
-    views = {i: [] for i in range(len(prompts))}
+    views, seen = {i: [] for i in range(len(prompts))}, {}
     for (p, i, _), pic in zip(flat, visuals.scenes([f[0] for f in flat], folder, [f[2] for f in flat])):
         if pic:
             views[i].append(pic)
+            seen[pic] = visuals.talks(p)
             for x in [pic, *visuals.pose_files(pic)] if not PLAN_ONLY() else []:
                 motion.prepare(x, p)
     base = [views[i][0] if views[i] else None for i in range(len(prompts))]
@@ -853,6 +871,13 @@ def timeline(ch, dur, words, folder, plan=None, first=False):
         cap = shot[3].get("caption") if len(shot) > 3 else None
         if cap and not cap.get("held"):
             cap["at"] = round(min(max(0.0, cap["_t"] - t), max(0.0, shot[1] - 1.2)), 3)
+        t += shot[1]
+
+    said, t = mouths(ch, words) if any(seen.values()) else [], 0.0
+    for shot in shots:  # who is seen speaking opens the mouth on their own syllables only
+        if seen.get(shot[0]) and len(shot) > 3:
+            shot[3] = {**shot[3], "talk": [[round(a - t, 2), round(b - t, 2)] for who, a, b in said
+                                           if who == seen[shot[0]] and a < t + shot[1] and b > t]}
         t += shot[1]
 
     events, t = [], 0.0

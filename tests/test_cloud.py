@@ -1509,11 +1509,11 @@ class Story(unittest.TestCase):
 
     def test_each_person_speaks_with_their_own_voice(self):
         import voice
-        said = []
+        heard = []
 
-        def vox(text, style, ref=None, seed=0):
+        def vox(text, style, ref=None, seed=0, said=""):
             import numpy as np
-            said.append((text, style, ref))
+            heard.append((text, style, ref))
             return np.full(round(0.4 * len(text.split()) * voice.SR), 0.1, "float32")
         with tempfile.TemporaryDirectory() as d:
             folder = self.film(d)
@@ -1524,10 +1524,83 @@ class Story(unittest.TestCase):
                 words = voice.speak("Ruko zara.\nKya hua?", Path(d) / "a.wav", engine="voxcpm", voice=str(clip),
                                     say=["रुको ज़रा.", "क्या हुआ?"], roles=[[["narrator", "tense", 1], ["Amina", "scared", 1]], None])
         self.assertEqual([w for _, _, w in words], ["Ruko", "zara.", "Kya", "hua?"])
-        lines = [x for x in said if x[0] in ("रुको", "ज़रा.", "क्या हुआ?")]
+        lines = [x for x in heard if x[0] in ("रुको", "ज़रा.", "क्या हुआ?")]
         self.assertEqual([x[2] == "me.clean.wav" for x in lines], [True, False, True])
         self.assertIn("frightened", lines[1][1])
-        self.assertTrue(any("30 year old Indian woman" in style for _, style, _ in said), "her voice is made from her description")
+        self.assertTrue(any("30 year old Indian woman" in style for _, style, _ in heard), "her voice is made from her description")
+
+    def test_with_the_words_of_the_clip_calm_lines_go_on_from_it(self):
+        import numpy as np
+        import voice
+        asked = []
+
+        class Model:
+            tts_model = mock.Mock(sample_rate=voice.SR)
+
+            def generate(self, **kw):
+                asked.append(kw)
+                return np.full(voice.SR, 0.1, "float32")
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(voice._vox, {"model": Model()}), \
+                mock.patch.dict(os.environ, {"STORY_CAST": ""}):
+            clip = Path(d) / "me.wav"
+            clip.write_bytes(b"")
+            clip.with_suffix(".txt").write_text("दुनिया आपकी है.\n", encoding="utf-8")
+            voice.voxcpm_one("रुको ज़रा", 0, 0, str(clip), [["narrator", "calm", 1], ["narrator", "sad", 1]])
+        calm, sad = asked[0], asked[-1]
+        self.assertEqual((calm["text"], calm["prompt_text"]), ("रुको", "दुनिया आपकी है. "), "no style is read out")
+        self.assertEqual(calm["prompt_wav_path"], calm["reference_wav_path"], "the clip itself, nothing taken out of it")
+        self.assertTrue(sad["text"].startswith("(sad") and "prompt_text" not in sad)
+
+    def test_the_story_voice_gets_no_extra_treble(self):
+        import render
+        with mock.patch.dict(os.environ, {"TTS": "voxcpm"}):
+            self.assertNotIn("f=3500", render.voice_chain())
+        with mock.patch.dict(os.environ, {"TTS": "chatterbox"}):
+            self.assertIn("f=3500", render.voice_chain())
+
+    def face(self, lips, shift=0, light=0):
+        """A drawn face with its mouth open or shut."""
+        from PIL import Image, ImageDraw
+        import numpy as np
+        y, x = np.mgrid[0:768, 0:1344]
+        img = Image.fromarray(np.dstack([60 + x // 12, 90 + y // 10, 120 + x // 20]).astype("uint8"))
+        d = ImageDraw.Draw(img)
+        d.ellipse((470 + shift, 100, 870 + shift, 660), fill=(205, 150, 115))
+        for ex in (590, 750):
+            d.ellipse((ex - 28 + shift, 300, ex + 28 + shift, 350), fill=(30, 20, 20))
+        d.ellipse((620 + shift, 500 if lips else 532, 720 + shift, 580 if lips else 544), fill=(90, 20, 25))
+        return Image.fromarray((np.asarray(img).astype(int) + light).clip(0, 255).astype("uint8"))
+
+    def test_only_the_mouth_moves_between_the_two_pictures(self):
+        import motion
+        import numpy as np
+        img = self.face(True)
+        got = motion.mouth(img, self.face(False, light=6))
+        self.assertIsNotNone(got)
+        changed = np.argwhere(np.abs(np.asarray(got).astype(int) - np.asarray(img)).max(2) > 3)
+        self.assertTrue(changed[:, 0].min() > 470 and changed[:, 0].max() < 610, "the eyes and the rest stay")
+        self.assertIsNone(motion.mouth(img, img), "nothing changed")
+        self.assertIsNone(motion.mouth(img, self.face(False, shift=25)), "the whole face jumped")
+
+    def test_a_person_seen_speaking_opens_the_mouth_on_their_own_words_only(self):
+        import make
+        import visuals
+        with tempfile.TemporaryDirectory() as d:
+            folder = self.film(d)
+            sys.path.insert(0, str(ROOT / "documentary"))
+            import story
+            cast = json.loads((folder / "parts" / "cast.json").read_text())
+            shot = {"who": ["Amina"], "shot": "close", "scene": "Amina asks"}
+            self.assertEqual(story.teller([["narrator", "calm", 3], ["Amina", "sad", 5]], 2, 8), "Amina")
+            with mock.patch.dict(os.environ, {"STORY_CAST": str(folder / "parts" / "cast.json")}):
+                self.assertEqual(visuals.talks(story.picture(shot, cast, "", "Amina")), "Amina")
+                self.assertIsNone(visuals.talks(story.picture(shot, cast, "")), "the narrator speaks")
+                self.assertIsNone(visuals.talks(story.picture({**shot, "shot": "hands"}, cast, "", "Amina")))
+                line = next(k for k in json.loads((folder / "parts" / "lines.json").read_text()) if "ye kya hai" in k)
+                words = [(k * 0.5, k * 0.5 + 0.4, w) for k, w in enumerate(line.split())]
+                got = make.mouths({"text": line}, words)
+        self.assertEqual({who for who, *_ in got}, {"Amina"})
+        self.assertAlmostEqual(got[0][1], (len(words) - 4) * 0.5)
 
     def test_the_feelings_of_the_story_all_have_a_way_of_speaking(self):
         sys.path.insert(0, str(ROOT / "documentary"))

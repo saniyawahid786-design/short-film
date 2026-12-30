@@ -11,7 +11,7 @@ import re
 from functools import lru_cache
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 AIR = [  # first match wins
     ("smoke", r"\b(smoke|smoking|chimneys?|cannons?|ruins|ash|ashes|burnt|burned|volcano|steam|foundry|musket|gunpowder)\b"),
@@ -64,6 +64,46 @@ def layers(path):
     pad = round(fg.width * 0.03)
     box = (max(0, box[0] - pad), max(0, box[1] - pad), min(fg.width, box[2] + pad), min(fg.height, box[3] + pad))
     return Image.open(bg_path).convert("RGB"), fg.crop(box), box
+
+
+def mouth(img, shut):
+    """The picture with the closed mouth: only the mouth is taken from `shut` (the same picture drawn once more with
+    the lips closed), so nothing else can jump. None when the change is not one small spot, or the two pictures do not
+    meet around it."""
+    import cv2
+    a = np.asarray(img.convert("RGB"), np.float32)
+    b = np.asarray(shut.convert("RGB").resize(img.size, Image.LANCZOS), np.float32)
+    b += np.median(a - b, axis=(0, 1))
+    w = a.shape[1]
+    diff = cv2.GaussianBlur(np.abs(a - b).mean(2), (0, 0), w / 400)
+    spots = cv2.dilate((diff > 14).astype(np.uint8), np.ones((w // 80,) * 2, np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(spots)
+    if n < 2:
+        return None
+    k = max(range(1, n), key=lambda i: diff[lab == i].sum())
+    share, wide = stats[k, cv2.CC_STAT_AREA] / spots.size, stats[k, cv2.CC_STAT_WIDTH] / w
+    spot = (lab == k).astype(np.uint8)
+    ring = cv2.dilate(spot, np.ones((w // 60,) * 2, np.uint8)) - spot
+    x, y, sw, sh = stats[k, :4]
+    face = (slice(max(0, y - 2 * sw), y + sh + sw), slice(max(0, x - sw), x + 2 * sw))  # eyes to chin: they stayed still?
+    moved = (diff[face] > 14) & (spot[face] == 0)
+    if not 0.0004 < share < 0.035 or wide > 0.25 or diff[ring > 0].mean() > 9 or moved.sum() > 0.5 * (diff[spot > 0] > 14).sum():
+        return None
+    soft = cv2.GaussianBlur(cv2.dilate(spot, np.ones((w // 150,) * 2, np.uint8)).astype(np.float32), (0, 0), w / 300)[..., None]
+    return Image.fromarray(np.clip(a + (b - a) * soft, 0, 255).astype(np.uint8))
+
+
+def lips(path, shut, parts):
+    """The layers of a picture with its closed mouth: the same cut out, its mouth replaced."""
+    if not parts:
+        return None
+    bg, fg, box = parts
+    old, new = (Image.open(p).convert("RGB").crop(box) for p in (path, shut))
+    changed = ImageChops.difference(old, new).convert("L").point(lambda v: 255 if v > 5 else 0)
+    face = fg.convert("RGB")
+    face.paste(new, (0, 0), changed.filter(ImageFilter.MaxFilter(5)))
+    face.putalpha(fg.getchannel("A"))
+    return bg, face, box
 
 
 def draw_layers(bg, fg, box, w, h, sc, ox, oy, t):
