@@ -20,8 +20,14 @@ MODERN = re.compile(r"\(\d{8,}\)|\b(19[5-9]\d|20\d\d)\b")
 
 
 def size():
-    h = int(os.getenv("HEIGHT", "1080"))
-    return h * 16 // 9 // 2 * 2, h
+    """(width, height) of the film. HEIGHT is the short side; ASPECT=9:16 stands the film up for a phone."""
+    short = int(os.getenv("HEIGHT", "1080"))
+    long = short * 16 // 9 // 2 * 2
+    return (short, long) if tall() else (long, short)
+
+
+def tall():
+    return os.getenv("ASPECT") == "9:16"
 
 
 def font(px):
@@ -53,7 +59,7 @@ def frame(img):
     w, h = size()
     W, H = int(w * ZOOM) // 2 * 2, int(h * ZOOM) // 2 * 2
     img = img.convert("RGB")
-    if img.width / img.height < 1.3:
+    if img.width / img.height < 0.73 * w / h:
         bg = ImageOps.fit(img, (W, H)).filter(ImageFilter.GaussianBlur(40))
         bg = ImageEnhance.Brightness(bg).enhance(0.45)
         fg = ImageOps.contain(img, (W, int(H * 0.92)), Image.LANCZOS)
@@ -159,8 +165,9 @@ STYLES = {
                {"CLIPS": "0", "GRADE": "0", "BURN_SUBS": "1", "CARD": "1", "LANGUAGE": "hi", "FX_TITLES": "0",
                 # FLUX.2 klein 4B (Apache 2.0) draws every person from one portrait of them (kaggle_gpu.py): with SDXL a
                 # man and a woman in one prompt swapped their clothes, and nobody looked the same twice
-                "SD_MODEL": "black-forest-labs/FLUX.2-klein-4B", "LORA": "", "SD_SIZE": "1344x768", "SD_STEPS": "4",
-                "SD_CFG": "1", "UPSCALE": "1"}),
+                "SD_MODEL": "black-forest-labs/FLUX.2-klein-4B", "LORA": "", "SD_STEPS": "4", "SD_CFG": "1", "UPSCALE": "1",
+                # Shorts and Reels: the film and every picture stand up, 9:16
+                "ASPECT": "9:16", "SD_SIZE": "768x1344"}),
 }
 SHORT = {"sketch": "pencil sketch on white paper, animation concept art", "kahani": "3D animated movie still",
          "storybook": "storybook illustration"}
@@ -383,7 +390,9 @@ def compose(prompt):
         many = {0: "Nobody is in the picture.", 1: "Only this one person is in the picture."}.get(
             len(names), "Only these two people are in the picture, each in their own clothes.")
         many += f" {names[0]} is in the middle of a word, the mouth open." if talks(prompt) else ""
-        return f"{scene}. {who} {many} {look}", avoid
+        stand = ("Tall vertical picture for a phone screen: the faces and the action in the middle, floor or plain "
+                 "ground at the bottom. ") if tall() else ""
+        return f"{scene}. {who} {many} {stand}{look}", avoid
     if key:
         return f"{scene}, {look}", avoid
     return f"{short}, {people(prompt)}{wide(prompt)}, {look}", f"{avoid}, {absent(prompt)}"
@@ -648,17 +657,20 @@ def thumb_prompt(scene, design):
 
 def thumb_story(img, words):
     """A Kahaniverse thumbnail: the face fills the frame, two to four big words stand at its foot, the last line in
-    yellow. The corner at the right stays free, YouTube puts the length of the video there."""
+    yellow. The corner at the right stays free, YouTube puts the length of the video there. On a tall one the words
+    stand higher, inside the part Instagram shows in the profile grid (the middle 3:4)."""
+    W, H = img.size
+    low, big = (round(H * 0.85), 230) if H > W else (H - 36, 170)
     img = ImageEnhance.Contrast(ImageEnhance.Color(img).enhance(1.15)).enhance(1.1)
-    foot = Image.linear_gradient("L").resize((1280, 720)).point(lambda v: max(0, v - 110) * 3 // 2)
+    foot = Image.linear_gradient("L").resize((W, H)).point(lambda v: max(0, v - 110) * 3 // 2)
     img = Image.composite(Image.new("RGB", img.size, "black"), img, foot)
     words = words.upper().split()
     cut = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:])))) \
         if len(" ".join(words)) > 12 and len(words) > 1 else 0
     lines = [" ".join(x) for x in (words[:cut], words[cut:]) if x]
-    d, foot = ImageDraw.Draw(img), 684
+    d, foot = ImageDraw.Draw(img), low
     for line, color in reversed(list(zip(lines, ("white", YELLOW)[-len(lines):]))):
-        f = _fit(line, "Anton-Regular.ttf", 170 if len(lines) > 1 else 210, 1060)
+        f = _fit(line, "Anton-Regular.ttf", big if len(lines) > 1 else round(big * 1.24), min(1060, W - 120))
         d.text((48, foot + 6), line, font=f, fill="black", stroke_width=12, stroke_fill="black", anchor="lb")
         d.text((48, foot), line, font=f, fill=color, stroke_width=9, stroke_fill="black", anchor="lb")
         foot -= f.getbbox(line, anchor="lb")[3] - f.getbbox(line, anchor="lb")[1] + 34
@@ -668,8 +680,8 @@ def thumb_story(img, words):
 def thumbnail(src, spec, dst):
     """The film's thumbnail in the design its research/thumbnail.json names; without one, the number design."""
     if isinstance(spec, dict) and spec.get("design") == "story":
-        img = ImageOps.fit(Image.open(src).convert("RGB"), (1280, 720), Image.LANCZOS)
-        thumb_story(img, spec.get("name", "")).save(dst, quality=95)
+        img = ImageOps.fit(Image.open(src).convert("RGB"), (1080, 1920) if tall() else (1280, 720), Image.LANCZOS)
+        thumb_story(img, spec.get("name", "")).save(dst, quality=90)  # YouTube takes 2 MB at most
         return
     return number_thumbnail(src, spec, dst)
 

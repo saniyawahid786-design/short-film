@@ -1453,6 +1453,36 @@ class Story(unittest.TestCase):
         self.assertGreater(moving["1"], 60)
         self.assertAlmostEqual(moving["0"], moving["1"], delta=12)
 
+    def test_the_story_film_and_its_pictures_stand_up_for_a_phone(self):
+        import re
+        import render
+        import visuals
+        from PIL import Image
+        look = visuals.STYLES["kahani"][2]
+        w, h = map(int, look["SD_SIZE"].split("x"))
+        self.assertLess(abs(w / h - 9 / 16), 0.01)
+        hook = "Budhe pita ne apne hi ghar ki CHAABI bete ko wapas kyun de di?"
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"ASPECT": look["ASPECT"], "HEIGHT": "1080",
+                                                                             "CARD": "1", "HOOK": hook, "UPSCALE": "0"}):
+            self.assertEqual(visuals.size(), (1080, 1920))
+            pic = Path(d) / "p.jpg"
+            visuals.finish(Image.effect_noise((w, h), 60).convert("RGB"), pic)
+            W, H = Image.open(pic).size
+            self.assertLess(abs(W / H - 9 / 16), 0.01, "no blurred sides")
+            bar = render.hook_bar(1080, 1920)
+            self.assertLess(bar.width, 1080 * 0.9)
+            render._card.clear()
+            frame = render.framed(Image.new("RGB", (1080, 1920), "red"), 1080, 1920)
+            render._card.clear()
+            self.assertEqual((frame.size, frame.getpixel((5, 5)), frame.getpixel((540, 1900))),
+                             ((1080, 1920), (255, 0, 0), (255, 0, 0)), "the picture fills the screen")
+            visuals.thumbnail(pic, {"design": "story", "name": "Jali Rotiyan Raaz"}, Path(d) / "t.jpg")
+            self.assertEqual(Image.open(Path(d) / "t.jpg").size, (1080, 1920))
+            style, _ = render.karaoke([(0.0, 0.4, "Chacha")], 1080, 1920)
+            self.assertGreater(int(re.split(",", style)[-1]), 500, "above the buttons of Shorts and Reels")
+        with mock.patch.dict(os.environ, {"ASPECT": "", "HEIGHT": "1080"}):
+            self.assertEqual(visuals.size(), (1920, 1080))
+
     def test_the_captions_ask_for_the_font_by_the_name_inside_its_file(self):
         import render
         from PIL import ImageFont

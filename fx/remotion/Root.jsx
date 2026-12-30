@@ -22,13 +22,13 @@ const W = 1920, H = 1080;
 
 const KINDS = {
   'book-flip': () => bookFlip({}),
-  'clock-wipe': () => clockWipe({width: W, height: H}),
+  'clock-wipe': (seed, width, height) => clockWipe({width, height}),
   'cross-zoom': () => crossZoom({}),
   dissolve: () => dissolve({}),
   'dreamy-zoom': () => dreamyZoom({}),
   fade: () => fade(),
   'film-burn': (seed) => filmBurn({seed}),
-  iris: () => iris({width: W, height: H}),
+  iris: (seed, width, height) => iris({width, height}),
   'linear-blur': () => linearBlur({}),
   'push-cut': () => pushCut({}),
   ripple: () => ripple({}),
@@ -43,7 +43,7 @@ const Clip = ({src}) => (
   </AbsoluteFill>
 );
 
-export const Join = ({a, b, kind, frames, seed, leak, hue}) => {
+export const Join = ({a, b, kind, frames, seed, leak, hue, width = W, height = H}) => {
   const make = KINDS[kind] || KINDS.fade;
   return (
     <AbsoluteFill style={{backgroundColor: 'black'}}>
@@ -51,7 +51,7 @@ export const Join = ({a, b, kind, frames, seed, leak, hue}) => {
         <TransitionSeries.Sequence durationInFrames={frames}>
           <Clip src={a} />
         </TransitionSeries.Sequence>
-        <TransitionSeries.Transition presentation={make(seed)} timing={linearTiming({durationInFrames: frames})} />
+        <TransitionSeries.Transition presentation={make(seed, width, height)} timing={linearTiming({durationInFrames: frames})} />
         <TransitionSeries.Sequence durationInFrames={frames}>
           <Clip src={b} />
         </TransitionSeries.Sequence>
@@ -74,7 +74,7 @@ export const Root = () => (
       fps={30}
       durationInFrames={24}
       defaultProps={{a: 'a.mp4', b: 'b.mp4', kind: 'fade', frames: 24, seed: 2.31, leak: false, hue: 0}}
-      calculateMetadata={({props}) => ({durationInFrames: props.frames})}
+      calculateMetadata={({props}) => ({durationInFrames: props.frames, width: props.width || W, height: props.height || H})}
     />
     <Composition
       id="Leak"
@@ -84,7 +84,7 @@ export const Root = () => (
       fps={30}
       durationInFrames={30}
       defaultProps={{frames: 30, seed: 1, hue: 0}}
-      calculateMetadata={({props}) => ({durationInFrames: props.frames})}
+      calculateMetadata={({props}) => ({durationInFrames: props.frames, width: props.width || W, height: props.height || H})}
     />
   </>
 );

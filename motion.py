@@ -87,7 +87,7 @@ def mouth(img, shut):
     x, y, sw, sh = stats[k, :4]
     face = (slice(max(0, y - 2 * sw), y + sh + sw), slice(max(0, x - sw), x + 2 * sw))  # eyes to chin: they stayed still?
     moved = (diff[face] > 14) & (spot[face] == 0)
-    if not 0.0004 < share < 0.035 or wide > 0.25 or diff[ring > 0].mean() > 9 or moved.sum() > 0.5 * (diff[spot > 0] > 14).sum():
+    if not 0.0004 < share < 0.035 or wide > 0.33 or diff[ring > 0].mean() > 9 or moved.sum() > 0.5 * (diff[spot > 0] > 14).sum():
         return None
     soft = cv2.GaussianBlur(cv2.dilate(spot, np.ones((w // 150,) * 2, np.uint8)).astype(np.float32), (0, 0), w / 300)[..., None]
     return Image.fromarray(np.clip(a + (b - a) * soft, 0, 255).astype(np.uint8))

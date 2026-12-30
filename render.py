@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from itertools import accumulate
+from itertools import accumulate, combinations
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -78,14 +78,17 @@ _card = {}
 
 def card_box(w, h):
     """CARD=1, the Kahaniverse layout: the picture in a rounded card in the middle, the story's question in a bar
-    above it, the spoken words under it, all on a dark blur of the same picture."""
+    above it, the spoken words under it, all on a dark blur of the same picture. On a tall film the picture fills the
+    screen and the question and the words stand on it."""
+    if h > w:
+        return w, h, 0, 0
     cw = round(w * 0.7) // 2 * 2
     return cw, cw * 9 // 16 // 2 * 2, (w - cw) // 2, round(h * 0.105)
 
 
 def card_parts(w, h):
     """The card's rounded mask, its shadow and the question bar, made once."""
-    if "mask" not in _card:
+    if "bar" not in _card:
         cw, ch, x, y = card_box(w, h)
         r = round(h * 0.026)
         mask = Image.new("L", (cw, ch))
@@ -96,43 +99,53 @@ def card_parts(w, h):
     return _card
 
 
+def broken(words, cuts):
+    """The words as lines, cut before the given places."""
+    return [words[a:b] for a, b in zip((0, *cuts), (*cuts, len(words)))]
+
+
 def hook_bar(w, h):
     """The question in capitals where it counts ("Chacha har raat 10 ROTIYAN kyun jalate the?"): white, the capital
-    words yellow, on a black rounded bar above the card."""
-    text = os.getenv("HOOK", "").strip()
-    if not text:
+    words yellow, on a black rounded bar: one line above the card, up to three on a tall film."""
+    words = os.getenv("HOOK", "").split()
+    if not words:
         return None
-    size = round(h * 0.034)
-    font = ImageFont.truetype("assets/fonts/Montserrat-Black.ttf", size)
-    words = text.split()
-    gap = font.getlength(" ")
-    width = sum(font.getlength(x) for x in words) + gap * (len(words) - 1)
-    while width > w * 0.66 and size > 20:
-        size -= 2
-        font = ImageFont.truetype("assets/fonts/Montserrat-Black.ttf", size)
-        gap = font.getlength(" ")
-        width = sum(font.getlength(x) for x in words) + gap * (len(words) - 1)
-    pad = size * 0.7
-    bar = Image.new("RGBA", (round(width + 2 * pad), round(size * 1.9)), (0, 0, 0, 0))
+    room, most, px = (w * 0.8, 3, round(w * 0.055)) if h > w else (w * 0.66, 1, round(h * 0.034))
+    while True:
+        font = ImageFont.truetype("assets/fonts/Montserrat-Black.ttf", px)
+        gap, wide = font.getlength(" "), lambda line: sum(font.getlength(x) for x in line) + gap * (len(line) - 1)
+        n = min(most, math.ceil(wide(words) / room))
+        lines = min((broken(words, cuts) for cuts in combinations(range(1, len(words)), n - 1)),
+                    key=lambda x: max(map(wide, x))) if n <= len(words) else [[x] for x in words]
+        if max(map(wide, lines)) <= room or px <= 20:
+            break
+        px -= 2
+    pad, step = px * 0.7, round(px * 1.25)
+    bar = Image.new("RGBA", (round(max(map(wide, lines)) + 2 * pad), round(px * 0.65) + step * len(lines)), (0, 0, 0, 0))
     d = ImageDraw.Draw(bar)
-    d.rounded_rectangle((0, 0, bar.width - 1, bar.height - 1), size // 2, fill=(12, 10, 8, 235))
-    x = pad
-    for word in words:
-        loud = sum(c.isupper() for c in word) > 1 or any(c.isdigit() for c in word)
-        d.text((x, bar.height / 2), word, font=font, fill=YELLOW if loud else (255, 255, 255), anchor="lm")
-        x += font.getlength(word) + gap
+    d.rounded_rectangle((0, 0, bar.width - 1, bar.height - 1), px // 2, fill=(12, 10, 8, 235))
+    for k, line in enumerate(lines):
+        x, y = (bar.width - wide(line)) / 2, px * 0.325 + step * (k + 0.5)
+        for word in line:
+            loud = sum(c.isupper() for c in word) > 1 or any(c.isdigit() for c in word)
+            d.text((x, y), word, font=font, fill=YELLOW if loud else (255, 255, 255), anchor="lm")
+            x += font.getlength(word) + gap
     return bar
 
 
-def framed(card, backdrop, w, h):
+def framed(card, w, h):
     """One frame of the layout: the backdrop, the card's shadow, the card, the bar."""
     parts = card_parts(w, h)
+    bar = parts["bar"]
+    if h > w:  # the bar starts under the buttons that Shorts and Reels lay over the top
+        if bar:
+            card.paste(bar, ((w - bar.width) // 2, round(h * 0.12)), bar)
+        return card
     cw, ch, x, y = card_box(w, h)
-    out = backdrop.copy()
+    out = backdrop(card, w, h)
     out.paste((0, 0, 0), (0, 0, w, h), parts["shadow"])
     out.paste(card, (x, y), parts["mask"])
-    if parts["bar"]:
-        bar = parts["bar"]
+    if bar:
         out.paste(bar, ((w - bar.width) // 2, round(y / 2 - bar.height / 2)), bar)
     return out
 
@@ -207,7 +220,7 @@ def glide(pictures, frames, start, end, extra=None):
         if extra.get("intro") == "sparkle":
             motion.sparkle(img, n / FPS)
         if card:
-            img = framed(img, backdrop(img, *full), *full)
+            img = framed(img, *full)
         if tier2 and n >= shown:
             top = hf.frame(cap["frames"], n - shown + skip, (w, h), cap.get("step", 2))
             img.paste(top, (0, 0), top)
@@ -232,17 +245,20 @@ def captions(words, max_words):
 
 
 def karaoke(words, w, h):
-    """CARD=1 captions: four words at a time under the card, the word being spoken in yellow."""
-    events = []
-    for a, b, text in captions(words, 4):
+    """CARD=1 captions: four words at a time under the card (three, and larger, on a tall film), the word being spoken
+    in yellow."""
+    events, tall = [], h > w
+    for a, b, text in captions(words, 3 if tall else 4):
         group = [x for x in words if a <= x[0] <= b and re.search(r"\w", x[2])]
         for k, (start, _, _) in enumerate(group):
             stop = group[k + 1][0] if k + 1 < len(group) else b + 0.05
             line = " ".join(("{\\c&H00D6FF&}" + x[2] + "{\\c&HFFFFFF&}") if j == k else x[2] for j, x in enumerate(group))
             events.append((start, stop, line))
     # the name written inside Montserrat-Black.ttf; asked for as "Montserrat Black" the captions fell back to DejaVu
-    style = (f"Style: D,Montserrat Thin Black,{h // 17},&H00FFFFFF,&H00000000,&H64000000,0,1,{h // 360},{h // 360},2,"
-             f"{w // 6},{w // 6},{round(h * 0.075)}")
+    # on a tall film they stand above the title and the buttons of Shorts and Reels, which cover the lowest third
+    px, line, side, up = (w // 12, w // 150, w // 9, h * 0.29) if tall else (h // 17, h // 360, w // 6, h * 0.075)
+    style = (f"Style: D,Montserrat Thin Black,{px},&H00FFFFFF,&H00000000,&H64000000,0,1,{line},{h // 360},2,"
+             f"{side},{side},{round(up)}")
     return style, events
 
 

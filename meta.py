@@ -22,6 +22,7 @@ import sys
 from itertools import accumulate
 from pathlib import Path
 
+import visuals
 import writer
 
 MODEL = os.getenv("META_MODEL", "gemini-4-argon")
@@ -77,7 +78,7 @@ story below. No fake promises, no "you won't believe" bait. Clickable comes from
 
 Video: {title}
 The question on screen the whole time: {hook}
-Length: {minutes} minutes
+Length: {minutes} minutes{short}
 Chapters: {chapters}
 What the narration says (first lines of each chapter, Roman Hinglish):
 {summary}
@@ -243,7 +244,8 @@ def pack(folder, script=None, starts=None, credits=()):
     story = os.getenv("STYLE") == "kahani"
     prompt = (STORY if story else PROMPT).format(
         clash=clash, title=script["title"], topic=topic, hook=script.get("hook", ""),
-        minutes=round(words / (140 if story else 188)) or "?",
+        minutes=round(words / (140 if story else 188)) or 1,
+        short=", tall 9:16, for YouTube Shorts and Instagram Reels: titles under 50 characters" if visuals.tall() else "",
         chapters=", ".join(c["title"] for c in script["chapters"]),
         summary="\n".join(f"- {c['title']}: {first(c)}" for c in script["chapters"]),
         count=len(found["videos"]),

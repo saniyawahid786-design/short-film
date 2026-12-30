@@ -3,7 +3,7 @@
 This project makes Hindi story videos for the YouTube channel **Kahaniverse**. It runs on free cloud machines, so no
 computer has to stay on. You approve each video on Telegram before it goes public.
 
-One video a day, 9 to 15 minutes long, 16:9, with a cloned voice and 3D animated pictures.
+One video a day, tall 9:16 for YouTube Shorts and Instagram Reels, with a cloned voice and 3D animated pictures.
 
 ## Kinds of stories
 

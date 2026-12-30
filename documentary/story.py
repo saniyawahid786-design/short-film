@@ -63,7 +63,7 @@ People: two to four, no more, with first names that sound different. For each: "
 clothes (kurta pyjama, shirt and trousers), women and girls women's (saree, salwar kameez with dupatta). Nobody wears
 the main colour of somebody else. "voice" in English: how the person sounds ("weak, slow voice of an old man").
 The thumbnail gets a picture of its own: the most painful or strangest moment, one face very close, the feeling plain
-on it, in English, no writing in it.
+on it, in English, no writing in it, tall like a phone screen.
 Return JSON: {{"hook": "...", "thumb": "2 to 4 Roman Hinglish words", "thumb_who": "one name", "thumb_picture": "...",
 "question": "...", "clue": "what is shown early and read wrongly", "twist": "...", "moral": "...",
 "cast": [{{"name": "...", "sex": "...", "age": 60, "look": "...", "clothes": "...", "voice": "..."}}],
@@ -125,7 +125,9 @@ For each beat return {{"who": ["names"], "shot": "...", "scene": "..."}}:
 - "who": only the people seen in it, by name. One person in most pictures, never more than two. Nobody for an object.
   When a person speaks the beat, show that person speaking.
 - "shot": one of {frames}. Never the same shot twice in a row; about one in five is hands or object.
-Show only what the beat says, not what came before or comes later.
+Every picture is tall, for a phone held upright (9:16): one clear subject in the middle, standing or seen from the waist
+up; people side by side stand close together. Nothing that matters at the very top or in the lowest third, where the
+words are. Show only what the beat says, not what came before or comes later.
 Return JSON: {{"shots": [...]}} with exactly {n} items.
 
 {beats}"""

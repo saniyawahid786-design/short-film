@@ -276,6 +276,12 @@ def remotion(jobs, public):
     return {j["out"] for j in jobs if Path(j["out"]).exists()}
 
 
+def shape():
+    """The film's size, for Remotion: a transition of another size does not join the shots around it."""
+    from visuals import size
+    return dict(zip(("width", "height"), size()))
+
+
 def ffmpeg(*args, cwd=None):
     from render import FFMPEG
     subprocess.run([FFMPEG, "-y", "-loglevel", "error", *map(str, args)], check=True, cwd=cwd)
@@ -324,7 +330,7 @@ def joins(segs, plan, tmp, quality):
         for kind in p["kinds"]:
             jobs.append({"id": "Join", "at": i, "kind": kind, "out": str(tmp / f"fx{i:03d}_{kind}.mp4"),
                          "props": {"a": a.name, "b": b.name, "kind": kind, "frames": f, "seed": 1.5 + i % 7,
-                                   "leak": bool(p.get("leak")), "hue": p.get("hue", 0)}})
+                                   "leak": bool(p.get("leak")), "hue": p.get("hue", 0), **shape()}})
     made = remotion([{k: j[k] for k in ("id", "props", "out")} for j in jobs if j["kind"] == plan_first(plan, j)], tmp)
     retry = [j for j in jobs if j["out"] not in made and j["kind"] != plan_first(plan, j)]
     failed_at = {j["at"] for j in jobs if j["kind"] == plan_first(plan, j) and j["out"] not in made}
@@ -376,7 +382,7 @@ def leaks(times, folder):
     """Remotion light leaks (transparent .mov) for the given seconds; returns [(t, path)] that rendered."""
     folder = Path(folder).resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    jobs = [{"id": "Leak", "props": {"frames": 36, "seed": 3 + k, "hue": 0}, "out": str(folder / f"leak_{3 + k}.mov")}
+    jobs = [{"id": "Leak", "props": {"frames": 36, "seed": 3 + k, "hue": 0, **shape()}, "out": str(folder / f"leak_{3 + k}.mov")}
             for k, _ in enumerate(times)]
     made = remotion(jobs, folder)
     return [(t, j["out"]) for t, j in zip(times, jobs) if j["out"] in made]
@@ -426,11 +432,11 @@ def test():
         got = frames(kind, values, out / kind)
         print(kind, "ok" if got else "failed")
     a, b = out / "a.mp4", out / "b.mp4"
-    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=1", "-pix_fmt", "yuv420p", a)
-    ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=1920x1080:r=30", "-t", 1, "-pix_fmt", "yuv420p", b)
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s={width}x{height}:r=30:d=1".format(**shape()), "-pix_fmt", "yuv420p", a)
+    ffmpeg("-f", "lavfi", "-i", "mandelbrot=s={width}x{height}:r=30".format(**shape()), "-t", 1, "-pix_fmt", "yuv420p", b)
     kinds = sorted({k for s in KINDS.values() for v in s.values() for k in v})
     made = remotion([{"id": "Join", "props": {"a": "a.mp4", "b": "b.mp4", "kind": k, "frames": JOIN, "seed": 2.3,
-                                               "leak": False, "hue": 0}, "out": str((out / f"join_{k}.mp4").resolve())}
+                                               "leak": False, "hue": 0, **shape()}, "out": str((out / f"join_{k}.mp4").resolve())}
                      for k in kinds], out.resolve())
     for k in kinds:
         print(k, "ok" if str((out / f"join_{k}.mp4").resolve()) in made else "failed")
