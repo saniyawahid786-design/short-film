@@ -24,6 +24,7 @@ RUN = json.loads(r"""__RUN__""")
 # the work happens in /kaggle/temp, which Kaggle does not keep: the run's output is then only its log, a few kB to
 # download when something has to be checked (from /kaggle/working it was the whole studio, 25 minutes to fetch)
 W = Path("/kaggle/temp")
+LAP = {"start": time.time()}  # when the machine started, then when the video before was done
 HOME = W / "studio"
 NODE = "https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz"
 
@@ -194,6 +195,8 @@ def work(stage, **extra):
         env["RESEARCH_ONLY"] = "1"
     if stage == "gpu":
         env["STOP_AFTER"] = "pictures"
+        if env["STYLE"] == "kahani":  # its plan was made with the script; what is missing goes to Gemini, not to a queue
+            env["DIRECTOR"] = "0"
     if stage in ("part", "join"):
         env["RENDER_PART"] = str(RUN["part"]) if stage == "part" else "join"
     print("$", " ".join(cmd), flush=True)
@@ -369,7 +372,9 @@ def video(stage):
                 if not drive.download(f"job_{RUN['id']}_ch{k}.{ext}", d / f"{k:02d}_cloud.{ext}"):
                     raise RuntimeError(f"chapter {k + 1} ({ext}) is not on Drive")
     if stage == "gpu":  # voice and pictures go to Drive before the picture check: a failed check never costs them again
+        t0 = time.time()
         work(stage, PICTURE_CHECK="0")
+        made = time.time()
         state("put")
         hook("progress", line="voice and pictures saved, checking each picture against its line")
     if stage == "check" and (folder() / "picture_check.json").exists():  # to set the new verdicts beside
@@ -380,6 +385,11 @@ def video(stage):
         print((folder() / "picture_check.json").read_text(), flush=True)
     elif stage in ("research", "gpu"):
         state("put")
+        if stage == "gpu":  # Kaggle counts the hours from the moment the machine starts
+            setup, make, check = (t0 - LAP["start"]) / 60, (made - t0) / 60, (time.time() - made) / 60
+            hook("progress", line=f"GPU time {setup + make + check:.0f} min: setup {setup:.0f}, voice and pictures {make:.0f}, "
+                                  f"picture check and redraws {check:.0f}. Kaggle gives 30 hours a week.")
+            LAP["start"] = time.time()
         hook("done", **({"chapters": chapters()} if stage == "gpu" else {}))
     elif stage == "part":
         import drive

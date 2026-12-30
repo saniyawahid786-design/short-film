@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -369,8 +370,9 @@ def narrate(chapters, folder):
     if todo and os.getenv("TTS") in ("chatterbox", "turbo", "voxcpm"):
         # one process per chapter: the MPS memory chatterbox holds grows with every chapter (a long video ran out
         # of it on chapter 8), and only ending the process gives it all back
-        for job in todo:
-            (d / "todo.json").write_text(json.dumps([len(chapters), [job]]), encoding="utf-8")
+        # voxcpm on a CUDA card keeps no such memory, and loading it again for every chapter costs GPU minutes
+        for jobs in [todo] if os.getenv("TTS") == "voxcpm" and shutil.which("nvidia-smi") else [[job] for job in todo]:
+            (d / "todo.json").write_text(json.dumps([len(chapters), jobs]), encoding="utf-8")
             subprocess.run([sys.executable, "-u", __file__, str(d / "todo.json")], check=True)
     else:
         make(len(chapters), todo)

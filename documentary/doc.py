@@ -55,10 +55,13 @@ def main(title, minutes=8):
         sources = assets.screenshots(sources, folder / "research" / "shots")
         write.script(title, minutes, claims, sources, folder, story=story)
     print(f"script ready: {folder / 'script.md'}", flush=True)
-    if os.getenv("RESEARCH_ONLY") == "1":
-        return
     env = {**os.environ, "STYLE": os.getenv("DOC_STYLE", "documentary"), "ASK_CLEAN": "0"}
-    sys.exit(subprocess.run([sys.executable, "-u", "make.py", "build", str(folder.relative_to(ROOT))], env=env).returncode)
+    make = lambda mode: subprocess.run([sys.executable, "-u", "make.py", mode, str(folder.relative_to(ROOT))], env=env).returncode
+    if os.getenv("RESEARCH_ONLY") == "1":
+        if env["STYLE"] == "kahani":  # planned here on the CPU: the GPU session waited for this answer with nothing to do
+            make("plan")
+        return
+    sys.exit(make("build"))
 
 
 if __name__ == "__main__":

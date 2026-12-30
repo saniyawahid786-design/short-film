@@ -393,6 +393,14 @@ def pictures(todo, moves):
     return made + drawn
 
 
+def fetch():
+    """The FLUX model comes down while the voice is still being spoken, so the GPUs do not wait for 16 GB after it."""
+    if "FLUX" in os.getenv("SD_MODEL", ""):
+        code = ("import os; from huggingface_hub import snapshot_download as get; "
+                "get(os.environ['SD_MODEL'], allow_patterns=['*/*', 'model_index.json'])")
+        subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def local(jobs, where, settings):
     """The same picture script, run on this machine's GPUs in its own process (its memory is freed when it ends)."""
     got = (WORK / "got").resolve()
@@ -401,6 +409,7 @@ def local(jobs, where, settings):
     code = SCRIPT.replace("__JOBS__", json.dumps(jobs)).replace("__SET__", json.dumps(settings))
     script.write_text(code.replace('OUT = "/kaggle/working/out"', f'OUT = "{got}"'), encoding="utf-8")
     print(f"  kaggle: {len(jobs)} pictures on this machine's GPUs", flush=True)
+    t = time.time()
     subprocess.run([sys.executable, "-u", str(script)], check=False)
     files = {p.stem: p for p in got.rglob("*.png")}
     drawn = 0
@@ -408,7 +417,7 @@ def local(jobs, where, settings):
         if jid in files:
             arrive(got, files[jid], jid, dst)
             drawn += 1
-    print(f"  kaggle: {drawn} of {len(where)} pictures drawn", flush=True)
+    print(f"  kaggle: {drawn} of {len(where)} pictures drawn in {(time.time() - t) / 60:.1f} min", flush=True)
     shutil.rmtree(WORK, ignore_errors=True)
     return drawn
 

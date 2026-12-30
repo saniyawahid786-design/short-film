@@ -1453,6 +1453,48 @@ class Story(unittest.TestCase):
         self.assertGreater(moving["1"], 60)
         self.assertAlmostEqual(moving["0"], moving["1"], delta=12)
 
+    def test_the_gpu_session_only_does_gpu_work_and_says_how_long_it_took(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.film(d)
+            k = kernel({"id": "battle", "title": "x", "slug": "battle", "stage": "gpu", "nonce": "n", "minutes": 2,
+                        "style": "kahani"}, d)
+            k.LAP["start"] -= 300
+            said = []
+            with mock.patch.object(k, "work"), mock.patch.object(k, "state"), mock.patch.object(k, "checks"), \
+                    mock.patch.object(k, "hook", lambda event, **x: said.append((event, x.get("line", "")))):
+                k.video("gpu")
+        self.assertTrue(any("GPU time 5 min: setup 5, voice and pictures 0" in line for _, line in said), said)
+        self.assertEqual(said[-1][0], "done")
+        import doc
+        ran = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(doc, "ROOT", Path(d)), \
+                mock.patch.object(doc.kahani, "script"), mock.patch.object(doc.sys, "platform", "linux"), \
+                mock.patch.object(doc.subprocess, "run", lambda cmd, **kw: ran.append(cmd[3]) or mock.Mock(returncode=0)), \
+                mock.patch.dict(os.environ, {"DOC_STYLE": "kahani", "RESEARCH_ONLY": "1", "DOC_SUBJECT": "zid | x"}):
+            (Path(d) / "output" / "x").mkdir(parents=True)
+            (Path(d) / "output" / "x" / "script.md").write_text("# x")
+            doc.main("x", 2)
+        self.assertEqual(ran, ["plan"], "the edit plan is made on the CPU machine, with the script")
+
+    def test_all_chapters_of_a_story_are_spoken_by_one_loaded_model(self):
+        import voice
+        runs = []
+
+        def run(cmd, **kw):
+            total, jobs = json.loads(Path(cmd[-1]).read_text())
+            runs.append(len(jobs))
+            for _, _, audio, _, final, *_ in jobs:
+                Path(audio).write_bytes(b"")
+                Path(final).write_text("[]")
+        chapters = [{"text": "Ruko zara."}, {"text": "Kya hua?"}]
+        for card, want in (("/usr/bin/nvidia-smi", [2]), (None, [1, 1])):
+            runs.clear()
+            with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"TTS": "voxcpm", "VOICE": ""}), \
+                    mock.patch.object(voice.shutil, "which", lambda name: card), \
+                    mock.patch.object(voice.subprocess, "run", run), mock.patch.object(voice, "length", lambda p: 1.0):
+                voice.narrate(chapters, Path(d))
+            self.assertEqual(runs, want)
+
     def test_the_story_film_and_its_pictures_stand_up_for_a_phone(self):
         import re
         import render

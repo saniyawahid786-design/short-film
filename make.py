@@ -1017,6 +1017,8 @@ def build(folder):
         planning = ex.submit(writer.edits, folder, s) if os.getenv("EDIT", "1") == "1" and os.getenv("LLM_API_KEY") else None
         get_plans = lambda: planning.result() if planning else [{}] * len(s["chapters"])
         if os.getenv("CLOUD") == "1":  # on Kaggle the voice and the pictures share the GPUs, so one after the other
+            if os.getenv("STOP_AFTER") == "pictures" and not (folder / "img").exists():
+                kaggle_gpu.fetch()
             voices = voice.narrate(s["chapters"], folder)
             spoken(s, voices)
             plans = get_plans()
@@ -1135,7 +1137,7 @@ def pending(path, count):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Long history documentary maker")
-    ap.add_argument("mode", choices=["script", "build", "auto", "check"])
+    ap.add_argument("mode", choices=["script", "build", "auto", "check", "plan"])
     ap.add_argument("target", nargs="?", help="topic (script, auto) or output folder (build)")
     ap.add_argument("--file", help="topics file, one topic per line")
     ap.add_argument("--count", type=int, default=2)
@@ -1147,6 +1149,9 @@ if __name__ == "__main__":
         s = writer.read_script(Path(a.target) / "script.md")
         os.environ["STORY_CAST"] = str((Path(a.target) / "parts" / "cast.json").resolve())
         check_pictures(s, writer.edits(Path(a.target), s), Path(a.target))
+        sys.exit()
+    if a.mode == "plan":  # only the edit plan, kept in parts/ for the build
+        writer.edits(Path(a.target), writer.read_script(Path(a.target) / "script.md"))
         sys.exit()
     if a.mode == "build":
         build(Path(a.target))

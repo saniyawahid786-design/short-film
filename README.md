@@ -3,7 +3,7 @@
 This project makes Hindi story videos for the YouTube channel **Kahaniverse**. It runs on free cloud machines, so no
 computer has to stay on. You approve each video on Telegram before it goes public.
 
-One video a day, tall 9:16 for YouTube Shorts and Instagram Reels, with a cloned voice and 3D animated pictures.
+One video a day, tall 9:16 for YouTube Shorts and Instagram Reels, with a cloned voice and 3D animated pictures. Two minutes long, because a Short may be three at most.
 
 ## Kinds of stories
 
@@ -77,7 +77,7 @@ cp .env.example .env
 5. Write `plan.json`:
 
 ```json
-{"days": [{"day": 1, "title": "Amma Ne Apne Kangan Kyun Bech Diye", "subject": "pyar | a mother sells her bangles for her son's exam", "minutes": 10}]}
+{"days": [{"day": 1, "title": "Amma Ne Apne Kangan Kyun Bech Diye", "subject": "pyar | a mother sells her bangles for her son's exam", "minutes": 2}]}
 ```
 
 ## Start it
